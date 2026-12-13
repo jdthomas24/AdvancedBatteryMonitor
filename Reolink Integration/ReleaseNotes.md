@@ -29,7 +29,6 @@ One doorbell press now gives one button event instead of several.
 - HPM users: update through HPM now
 - Built-in users: no action needed, fixes come with a future Hubitat platform update (possibly sooner on beta firmware)
 
-Thanks to @USER for the event log that showed it.
 
 ---
 
@@ -67,7 +66,6 @@ Dashboard snapshot tiles now update on their own instead of showing the same pic
 - HPM users: update through HPM now
 - Built-in users: no action needed, fixes come with a future Hubitat platform update (possibly sooner on beta firmware)
 
-Thanks to @USER for the detailed report and logs.
 
 ---
 
@@ -93,7 +91,6 @@ Login trouble is easier to understand, and the app no longer helps lock out a de
 - HPM users: update through HPM now
 - Built-in users: no action needed, fixes come with a future Hubitat platform update (possibly sooner on beta firmware)
 
-Thanks to @USER for the detailed screenshots and logs.
 
 ---
 
