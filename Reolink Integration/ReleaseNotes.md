@@ -1,3 +1,20 @@
+**Release: Reolink Integration v1.6.23**
+Cancel buttons are readable again in dark mode.
+
+**Problem:**
+- In dark mode, the **Cancel** button on the Edit connection, Add source, discovery and IP recovery pages showed dark text on a dark background, so it looked like a blank gray box. Light mode was fine.
+
+**The Fix:**
+- Those buttons now use the theme's own text color, so they read correctly in both light and dark mode.
+
+**Action needed:**
+- HPM users: update through HPM now
+- Built-in users: no action needed, fixes come with a future Hubitat platform update (possibly sooner on beta firmware)
+
+Thanks to @USER for the screenshots.
+
+---
+
 **Release: Reolink Integration v1.6.22**
 One doorbell press now gives one button event instead of several.
 

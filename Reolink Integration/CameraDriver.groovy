@@ -1,10 +1,11 @@
 /**
  * Reolink Camera (Component Driver)
- * Version: 1.6.22
+ * Version: 1.6.23
  *
  * No HTTP of its own: everything goes through parent.componentX(this, ...), using the sourceId
  * and channel data values.
  *
+ * v1.6.23 -- Version sync (dark mode button fix is in the app).
  * v1.6.22 -- Version sync (doorbell ring fix is in the Doorbell driver).
  * v1.6.21 -- Version sync (Tips page fix is in the app).
  * v1.6.20 -- Snapshot interval description matches the new on-request refresh.

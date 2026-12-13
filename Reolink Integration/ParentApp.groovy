@@ -1,6 +1,6 @@
 /**
  * Reolink Integration (Parent App)
- * Version: 1.6.22
+ * Version: 1.6.23
  *
  * A "source" is anything answering the Reolink HTTP/JSON API (standalone camera, NVR or Home Hub),
  * each with its own IP and login; NVR/Hub channels are 0..N-1, a standalone camera is channel 0.
@@ -11,6 +11,8 @@
  * device (wired 2-5s, battery loose). Device quirks live in the README and Tips page. TODO markers
  * flag API names still to verify against firmware. Full history is in GitHub commit history.
  *
+ * v1.6.23 -- Dark mode: Cancel buttons (Edit connection, Add source, discovery, IP recovery) used dark text on a
+ *    dark background. They now follow the theme's text color.
  * v1.6.22 -- Version sync (doorbell ring fix is in the Doorbell driver).
  * v1.6.21 -- Tips & Troubleshooting jumps back to the top when a topic is picked (it kept the old scroll position).
  * v1.6.20 -- Dashboard snapshots stay current. A tile or browser loading the snapshot URL now refreshes the
@@ -1573,7 +1575,7 @@ private String recoveryStylesHtml() {
   .reolink-recovery-row { display: grid; grid-template-columns: 140px minmax(0, 1fr); gap: 16px; padding: 14px 0; border-top: 1px solid var(--surface-border, rgba(0,0,0,.12)); }
   .reolink-recovery-summary code, .reolink-recovery-status code { font-size: 16px; overflow-wrap: anywhere; }
   #formApp .reolink-recovery-actions button:is([name^='_action_href_cancelSourceDiscovery|'], [name^='_action_href_confirmAddSource|'], [name^='_action_href_cancelAddSource|'], [name^='_action_href_cancelSourceEdit|'], [name^='_action_href_cancelIp_']) {
-    background: rgba(158, 158, 158, .2); color: var(--app-action-color, #363636) !important;
+    background: rgba(158, 158, 158, .2); color: var(--text-color, #363636) !important;
     border: 1px solid transparent; width: auto !important; min-width: 0; max-width: 100%; font-size: 14px !important;
   }
   #formApp .reolink-recovery-actions button:is([name^='_action_href_cancelSourceDiscovery|'], [name^='_action_href_confirmAddSource|'], [name^='_action_href_cancelAddSource|'], [name^='_action_href_cancelSourceEdit|'], [name^='_action_href_cancelIp_']) > span { font-size: inherit !important; }
