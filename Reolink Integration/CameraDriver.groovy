@@ -68,6 +68,7 @@ metadata {
         attribute "lastUpdateSource", "enum", ["event", "poll"]
         attribute "spotlight", "enum", ["on", "off"]
         attribute "spotlightAuto", "enum", ["on", "off"]
+        attribute "spotlightBrightness", "number"
         attribute "manualRecord", "enum", ["on", "off"]
         attribute "nightVision", "enum", ["auto", "on", "off"]
         attribute "siren", "enum", ["on", "off"]
@@ -90,6 +91,8 @@ metadata {
         command "setSpotlight", [[name: "mode", type: "ENUM",
             description: "Auto on/off: whether motion turns the light on at night",
             constraints: ["on", "off", "auto on", "auto off"]]]
+        command "setSpotlightBrightness", [[name: "level", type: "NUMBER",
+            description: "1 to 100 (%). Doesn't turn the light on or off."]]
         command "manualRecord", [[name: "state", type: "ENUM", constraints: ["on", "off"],
             description: "Record now. Stops by itself after the seconds below."],
             [name: "seconds", type: "NUMBER", description: "Optional, 1 to 600 (default 600)"]]
@@ -287,6 +290,12 @@ def setSpotlight(mode) {
     }
 }
 
+def setSpotlightBrightness(level) {
+    Integer n = toWholeNumber(level, "brightness", 1)
+    if (n == null) return
+    parent?.componentSetSpotlightBrightness(this, Math.min(n, 100), device.deviceNetworkId)
+}
+
 def setNightVision(mode) {
     parent?.componentSetNightVision(this, mode, device.deviceNetworkId)
     sendEvent(name: "nightVision", value: mode)
@@ -414,6 +423,14 @@ def receiveSpotlightAuto(Integer mode) {
     if (mode == null) return
     if (mode > 0) device.updateDataValue("spotlightAutoMode", mode.toString())
     sendIfChanged("spotlightAuto", mode > 0 ? "on" : "off")
+}
+
+/** The camera's confirmed spotlight brightness (1-100). */
+def receiveSpotlightBrightness(Integer level) {
+    if (level == null) return
+    if (device.currentValue("spotlightBrightness")?.toString() != level.toString()) {
+        sendEvent(name: "spotlightBrightness", value: level, unit: "%")
+    }
 }
 
 /** v1.6.6: called once the device confirms the change (failures are logged by the app). */

@@ -894,7 +894,11 @@ private List tipsTopics() {
                 "have a rule send <b>on</b> again.") + "</p>",
                 "<p>" + ("Some cameras refuse light changes over the normal API (seen on battery cameras behind a " +
                 "<b>Home Hub Mini</b>). The integration then sends them over the event connection instead, the " +
-                "same way Home Assistant does, so the Device Bridge's event connection needs to be up.") + "</p>"
+                "same way Home Assistant does, so the Device Bridge's event connection needs to be up.") + "</p>",
+                "<p>" + ("<b>Set Spotlight Brightness</b> sets the light level, 1 to 100%, without turning it on or " +
+                "off. The <b>spotlightBrightness</b> attribute shows the camera's setting; a change made in the Reolink " +
+                "app shows after a Refresh. Battery cameras that refuse light changes over the normal API can't change " +
+                "brightness from Hubitat yet.") + "</p>"
             ].join("")],
         [id: "recording", label: "Recording presets", title: "Recording presets", group: "Recording & snapshots", icon: "pi-video",
             body: [
@@ -4375,6 +4379,8 @@ def recheckSpotlight(Map data) {
     String key = (current instanceof Map) ? current.keySet().find { it.toString().equalsIgnoreCase("WhiteLed") } : null
     Integer st = (key && current[key] instanceof Map) ? toIntOrNull(current[key].state) : null
     if (st != null) c.receiveSpotlight(st > 0 ? "on" : "off")
+    Integer bright = (key && current[key] instanceof Map) ? toIntOrNull(current[key].bright) : null
+    if (bright != null) c.receiveSpotlightBrightness(bright)
 }
 
 /**
@@ -4456,6 +4462,8 @@ def componentSetSpotlightAuto(child, Boolean on, String dni = null) {
     Integer mode = (key && current[key] instanceof Map) ? toIntOrNull(current[key].mode) : null
     Integer lightState = (key && current[key] instanceof Map) ? toIntOrNull(current[key].state) : null
     if (lightState != null) c.receiveSpotlight(lightState > 0 ? "on" : "off")
+    Integer bright = (key && current[key] instanceof Map) ? toIntOrNull(current[key].bright) : null
+    if (bright != null) c.receiveSpotlightBrightness(bright)
     if (mode == null) {
         if (on == null) {
             logFull "Reolink ${c.displayName}: no spotlight mode returned -- raw: ${current?.toString()?.take(300)}"
@@ -4485,6 +4493,28 @@ def componentSetSpotlightAuto(child, Boolean on, String dni = null) {
         }
     } else {
         log.warn "Reolink ${c.displayName}: spotlight auto not changed -- the camera rejected the request (Full logging shows its reply)"
+    }
+}
+
+/**
+ * Spotlight brightness (WhiteLed "bright", 1-100). Partial write like the auto mode, so on/off
+ * and the mode are untouched. HTTP only: no event-connection fallback for battery cameras yet.
+ */
+def componentSetSpotlightBrightness(child, Integer level, String dni = null) {
+    def c = resolveChild(child, dni)
+    if (level == null || level < 1 || level > 100) {
+        log.warn "Reolink ${c.displayName}: spotlight brightness must be 1 to 100 (got ${level})"
+        return
+    }
+    def sourceId = c.getDataValue("sourceId") as Integer
+    def channel = c.getDataValue("channel") as Integer
+    def out = reolinkApiOutcome(sourceId, "SetWhiteLed", [WhiteLed: [channel: channel, bright: level]], null)
+    if (out.value != null) {
+        logNormal "Reolink ${c.displayName}: spotlight brightness set to ${level}%"
+        c.receiveSpotlightBrightness(level)
+    } else {
+        log.warn "Reolink ${c.displayName}: spotlight brightness not changed -- the camera rejected the request" +
+            (out.rspCode != null ? " (rspCode ${out.rspCode})" : "") + " (Full logging shows its reply)"
     }
 }
 
