@@ -1,10 +1,11 @@
 /**
  * Reolink Doorbell (Component Driver)
- * Version: 1.6.24
+ * Version: 1.6.25
  *
  * Same delegation as Reolink Camera, plus a visitor (button press) event: "pushed 1" for a ring,
  * separate from person/motion detection.
  *
+ * v1.6.25 -- Version sync (spotlight motion brightness is in the app and Camera driver).
  * v1.6.24 -- Version sync; spotlight brightness and mode are in the app and Camera driver.
  * v1.6.23 -- Version sync (dark mode button fix is in the app).
  * v1.6.22 -- One button press = one "pushed" event (was repeating on every motion/AI change while the

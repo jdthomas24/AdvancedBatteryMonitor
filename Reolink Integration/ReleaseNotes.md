@@ -1,3 +1,23 @@
+**Release: Reolink Integration v1.6.25**
+Set Spotlight can now change the brightness the light uses when motion turns it on.
+
+**Problem:**
+- On floodlight cameras, the level when motion turns the light on (**Light Alert** brightness in the Reolink app) is a separate setting from the manual and on-at-night brightness. **brightness only** changes just the manual level, so a rule had no way to set the motion level, for example full brightness when Away and dimmer when Home.
+
+**The Fix:**
+- New **motion brightness only** choice on **Set Spotlight** (1 to 100%). It changes only the motion level and leaves the camera's other motion settings as they are.
+- New **spotlightMotionBrightness** attribute shows the camera's motion level. A change made in the Reolink app shows after a Refresh.
+- Cameras without separate motion light settings log a warning and change nothing.
+- Like the other brightness and mode settings, battery cameras behind a Home Hub can't change it yet.
+
+**Action needed:**
+- HPM users: update through HPM now
+- Built-in users: no action needed, fixes come with a future Hubitat platform update (possibly sooner on beta firmware)
+
+Thanks to PJ ([@hubitrep](https://community.hubitat.com/u/hubitrep)) for the motion brightness code and for testing on an Elite Floodlight WiFi.
+
+---
+
 **Release: Reolink Integration v1.6.24**
 More spotlight control for floodlight cameras: mode, schedule and brightness.
 

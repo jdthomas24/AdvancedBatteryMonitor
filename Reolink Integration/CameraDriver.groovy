@@ -1,10 +1,12 @@
 /**
  * Reolink Camera (Component Driver)
- * Version: 1.6.24
+ * Version: 1.6.25
  *
  * No HTTP of its own: everything goes through parent.componentX(this, ...), using the sourceId
  * and channel data values.
  *
+ * v1.6.25 -- Set Spotlight "motion brightness only" (light alert level) and spotlightMotionBrightness
+ *            attribute (contributed by PJ).
  * v1.6.24 -- Set Spotlight adds night smart, on at night, schedule (from/to) and brightness; new
  *            spotlightMode, spotlightSchedule and spotlightBrightness attributes (contributed by PJ).
  * v1.6.23 -- Version sync (dark mode button fix is in the app).
@@ -71,6 +73,7 @@ metadata {
         attribute "spotlight", "enum", ["on", "off"]
         attribute "spotlightAuto", "enum", ["on", "off"]
         attribute "spotlightBrightness", "number"
+        attribute "spotlightMotionBrightness", "number"
         attribute "spotlightMode", "string"
         attribute "spotlightSchedule", "string"
         attribute "manualRecord", "enum", ["on", "off"]
@@ -94,8 +97,8 @@ metadata {
             [name: "name", type: "STRING", description: "Optional, used by save here"]]
         command "setSpotlight", [[name: "mode", type: "ENUM",
             description: "Auto on/off: whether motion turns the light on at night. Night smart, on at night and schedule pick the camera's mode.",
-            constraints: ["on", "off", "auto on", "auto off", "night smart", "on at night", "schedule", "brightness only"]],
-            [name: "brightness", type: "NUMBER", description: "Optional, 1 to 100 (%). Manual and on-at-night level"],
+            constraints: ["on", "off", "auto on", "auto off", "night smart", "on at night", "schedule", "brightness only", "motion brightness only"]],
+            [name: "brightness", type: "NUMBER", description: "Optional, 1 to 100 (%). Manual and on-at-night level; with motion brightness only, the level when motion turns the light on"],
             [name: "from", type: "STRING", description: "Schedule only, optional, HH:mm"],
             [name: "to", type: "STRING", description: "Schedule only, optional, HH:mm"]]
         command "manualRecord", [[name: "state", type: "ENUM", constraints: ["on", "off"],
@@ -308,6 +311,11 @@ def setSpotlight(mode, brightness = null, from = null, to = null) {
         parent?.componentSetSpotlightBrightness(this, level, device.deviceNetworkId)
         return
     }
+    if (m == "motion brightness only") {
+        if (level == null) { log.warn "${device.displayName}: motion brightness only needs a brightness, 1 to 100"; return }
+        parent?.componentSetSpotlightMotionBrightness(this, level, device.deviceNetworkId)
+        return
+    }
     if (!(m in ["on", "off", "auto on", "auto off"])) { log.warn "${device.displayName}: unknown spotlight mode '${mode}'"; return }
     // Brightness first, so "on" comes on at the new level.
     if (level != null) parent?.componentSetSpotlightBrightness(this, level, device.deviceNetworkId)
@@ -480,6 +488,14 @@ def receiveSpotlightBrightness(Integer level) {
     if (level == null) return
     if (device.currentValue("spotlightBrightness")?.toString() != level.toString()) {
         sendEvent(name: "spotlightBrightness", value: level, unit: "%")
+    }
+}
+
+/** The camera's confirmed brightness when motion turns the light on (1-100). */
+def receiveSpotlightMotionBrightness(Integer level) {
+    if (level == null) return
+    if (device.currentValue("spotlightMotionBrightness")?.toString() != level.toString()) {
+        sendEvent(name: "spotlightMotionBrightness", value: level, unit: "%")
     }
 }
 

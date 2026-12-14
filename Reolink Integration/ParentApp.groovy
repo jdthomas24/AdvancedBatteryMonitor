@@ -1,6 +1,6 @@
 /**
  * Reolink Integration (Parent App)
- * Version: 1.6.24
+ * Version: 1.6.25
  *
  * A "source" is anything answering the Reolink HTTP/JSON API (standalone camera, NVR or Home Hub),
  * each with its own IP and login; NVR/Hub channels are 0..N-1, a standalone camera is channel 0.
@@ -11,6 +11,8 @@
  * device (wired 2-5s, battery loose). Device quirks live in the README and Tips page. TODO markers
  * flag API names still to verify against firmware. Full history is in GitHub commit history.
  *
+ * v1.6.25 -- Spotlight motion brightness (WhiteLed NewLightAlarm lightAlarmBright, the Light Alert level),
+ *    set and reported back (contributed by PJ). HTTP only, like brightness.
  * v1.6.24 -- Spotlight mode (night smart, on at night, schedule with from/to), brightness, and the
  *    camera's schedule and brightness reported back (contributed by PJ). HTTP only for now.
  * v1.6.23 -- Dark mode: Cancel buttons (Edit connection, Add source, discovery, IP recovery) used dark text on a
@@ -899,9 +901,12 @@ private List tipsTopics() {
                 "same way Home Assistant does, so the Device Bridge's event connection needs to be up.") + "</p>",
                 "<p>" + ("<b>Set Spotlight</b> also picks the camera's mode: <b>night smart</b>, <b>on at night</b> or " +
                 "<b>schedule</b> (with optional from and to times, HH:mm). The optional <b>brightness</b> (1 to 100%) is the " +
-                "level for manual on and on at night; <b>brightness only</b> changes just that. What the light does on " +
-                "motion (stay on or flash, and which detections turn it on) stays in the Reolink app.") + "</p>",
-                "<p>" + ("<b>spotlightMode</b>, <b>spotlightSchedule</b> and <b>spotlightBrightness</b> show the camera's " +
+                "level for manual on and on at night; <b>brightness only</b> changes just that. <b>Motion brightness only</b> " +
+                "sets the level when motion turns the light on (Light Alert in the Reolink app), a separate setting on " +
+                "floodlights. What else the light does on motion (stay on or flash, and which detections turn it on) " +
+                "stays in the Reolink app.") + "</p>",
+                "<p>" + ("<b>spotlightMode</b>, <b>spotlightSchedule</b>, <b>spotlightBrightness</b> and " +
+                "<b>spotlightMotionBrightness</b> show the camera's " +
                 "settings; a change made in the Reolink app shows after a Refresh. Mode, schedule and brightness use the " +
                 "normal API only, so battery cameras that refuse light changes over it (behind a Home Hub) can't change " +
                 "them from Hubitat yet.") + "</p>"
@@ -4523,6 +4528,38 @@ def componentSetSpotlightBrightness(child, Integer level, String dni = null) {
 }
 
 /**
+ * Brightness when motion turns the light on (WhiteLed NewLightAlarm lightAlarmBright, 1-100), separate
+ * from "bright". Read-modify-write of NewLightAlarm so the camera's other motion settings stay as they
+ * are; skipped on cameras that return no NewLightAlarm. HTTP only. Contributed by PJ (iamtrep).
+ */
+def componentSetSpotlightMotionBrightness(child, Integer level, String dni = null) {
+    def c = resolveChild(child, dni)
+    if (level == null || level < 1 || level > 100) {
+        log.warn "Reolink ${c.displayName}: motion brightness must be 1 to 100 (got ${level})"
+        return
+    }
+    def sourceId = c.getDataValue("sourceId") as Integer
+    def channel = c.getDataValue("channel") as Integer
+    def current = reolinkApiCall(sourceId, "GetWhiteLed", [:], channel)
+    String key = (current instanceof Map) ? current.keySet().find { it.toString().equalsIgnoreCase("WhiteLed") } : null
+    Map wlNow = (key && current[key] instanceof Map) ? current[key] as Map : null
+    if (!(wlNow?.NewLightAlarm instanceof Map)) {
+        log.warn "Reolink ${c.displayName}: motion brightness not changed -- the camera returned no motion light settings"
+        return
+    }
+    Map alarm = new LinkedHashMap(wlNow.NewLightAlarm as Map)
+    alarm.lightAlarmBright = level
+    def out = reolinkApiOutcome(sourceId, "SetWhiteLed", [WhiteLed: [channel: channel, NewLightAlarm: alarm]], null)
+    if (out.value == null) {
+        log.warn "Reolink ${c.displayName}: motion brightness not changed -- the camera rejected the request" +
+            (out.rspCode != null ? " (rspCode ${out.rspCode})" : "") + " (Full logging shows its reply)"
+        return
+    }
+    logNormal "Reolink ${c.displayName}: spotlight motion brightness set to ${level}%"
+    c.receiveSpotlightMotionBrightness(level)
+}
+
+/**
  * Spotlight mode (WhiteLed "mode": 1 Night Smart, 2 on at night, 3 schedule, as in reolink_aio), with
  * optional brightness and schedule in the same write. HTTP only, like brightness.
  */
@@ -4549,6 +4586,10 @@ def componentSetSpotlightMode(child, Integer mode, Integer level, Map schedule, 
 private void reportWhiteLed(c, Map wl) {
     Integer bright = toIntOrNull(wl.bright)
     if (bright != null) c.receiveSpotlightBrightness(bright)
+    if (wl.NewLightAlarm instanceof Map) {
+        Integer motionBright = toIntOrNull((wl.NewLightAlarm as Map).lightAlarmBright)
+        if (motionBright != null) c.receiveSpotlightMotionBrightness(motionBright)
+    }
     Map s = [:]
     if (wl.LightingSchedule instanceof Map) s.schedule = scheduleText(wl.LightingSchedule as Map)
     c.receiveSpotlightSettings(s)
