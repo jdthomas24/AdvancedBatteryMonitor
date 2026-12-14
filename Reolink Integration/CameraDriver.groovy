@@ -1,10 +1,12 @@
 /**
  * Reolink Camera (Component Driver)
- * Version: 1.6.23
+ * Version: 1.6.24
  *
  * No HTTP of its own: everything goes through parent.componentX(this, ...), using the sourceId
  * and channel data values.
  *
+ * v1.6.24 -- Set Spotlight adds night smart, on at night, schedule (from/to) and brightness; new
+ *            spotlightMode, spotlightSchedule and spotlightBrightness attributes (contributed by PJ).
  * v1.6.23 -- Version sync (dark mode button fix is in the app).
  * v1.6.22 -- Version sync (doorbell ring fix is in the Doorbell driver).
  * v1.6.21 -- Version sync (Tips page fix is in the app).

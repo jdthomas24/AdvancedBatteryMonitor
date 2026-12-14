@@ -15,7 +15,7 @@ This integration is also becoming Hubitat's built-in Reolink integration. This r
 - **Last motion.** `lastMotionTime` and `lastMotionType` for rules and dashboards.
 - **Doorbell press** as a standard button (pushed 1), so Rule Machine treats it like any doorbell.
 - **Snapshots and live video.** Cached snapshots for dashboard tiles, plus RTSP live streaming through Hubitat's video stream service on supported hubs.
-- **Camera controls.** PTZ moves, presets and calibration; spotlight on/off, mode, schedule and brightness, and what motion does to it (stay on or flash, brightness, time, triggers); night vision; siren; PIR on/off for battery devices.
+- **Camera controls.** PTZ moves, presets and calibration; spotlight on/off, auto on/off, mode (night smart, on at night, schedule) and brightness, and what motion does to it (stay on or flash, brightness, time, triggers); night vision; siren; PIR on/off for battery devices.
 - **Battery devices.** Battery level, charging status (charging / plugged in / not charging) and a one-line Battery Wired summary. Wired devices never show battery values.
 - **Manual recording.** Start a recording now from a rule (for example on motion), for a set number of seconds.
 - **NVR recording control.** A master record switch, plus named per-channel schedule presets that Hubitat modes or rules can load (for example "Away" and "Home").
@@ -92,7 +92,7 @@ Other PoE and WiFi cameras outside the battery line are expected to work standal
 - **Many standalone cameras.** Each standalone camera keeps its own connection to the hub. Past roughly 10, a Home Hub or NVR is the better setup: one connection and one login for every channel.
 - **Recording control is NVR/Hub only**, and the master record switch applies to every channel at once (a Reolink API limitation). Use presets to control individual channels.
 - **Spotlight auto in Hubitat** updates right away when changed from Hubitat. A change made in the Reolink app shows after a Refresh (read at most every 10 minutes) or Check > abilities.
-- **Spotlight mode, brightness and motion settings** use the normal API only, so battery cameras that refuse light changes over it (behind a Home Hub Mini) can't change them from Hubitat.
+- **Spotlight mode, schedule, brightness and motion settings** use the normal API only, so battery cameras that refuse light changes over it (behind a Home Hub Mini) can't change them from Hubitat.
 
 ## Dashboard snapshots
 

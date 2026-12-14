@@ -1,3 +1,24 @@
+**Release: Reolink Integration v1.6.24**
+More spotlight control for floodlight cameras: mode, schedule and brightness.
+
+**Problem:**
+- Set Spotlight could only turn the light on or off and switch Night Smart Mode on or off. Changing the light's mode, schedule or brightness meant opening the Reolink app.
+
+**The Fix:**
+- **Set Spotlight** now also offers **night smart**, **on at night** and **schedule** (with optional from and to times, HH:mm).
+- New optional **brightness** (1 to 100%) on every Set Spotlight choice, plus a **brightness only** choice to change just the level.
+- New **spotlightMode**, **spotlightSchedule** and **spotlightBrightness** attributes show the camera's settings. A change made in the Reolink app shows after a Refresh.
+- Existing rules keep working. **Auto on** still brings back whichever mode the light last used.
+- Battery cameras behind a Home Hub can't change mode, schedule or brightness yet. On and off work as before.
+
+**Action needed:**
+- HPM users: update through HPM now
+- Built-in users: no action needed, fixes come with a future Hubitat platform update (possibly sooner on beta firmware)
+
+Thanks to PJ ([@iamtrep](https://github.com/iamtrep)) for the code and for testing on an Elite Floodlight WiFi.
+
+---
+
 **Release: Reolink Integration v1.6.23**
 Cancel buttons are readable again in dark mode.
 

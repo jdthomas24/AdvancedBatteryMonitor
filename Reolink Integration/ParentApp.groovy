@@ -1,6 +1,6 @@
 /**
  * Reolink Integration (Parent App)
- * Version: 1.6.23
+ * Version: 1.6.24
  *
  * A "source" is anything answering the Reolink HTTP/JSON API (standalone camera, NVR or Home Hub),
  * each with its own IP and login; NVR/Hub channels are 0..N-1, a standalone camera is channel 0.
@@ -11,6 +11,8 @@
  * device (wired 2-5s, battery loose). Device quirks live in the README and Tips page. TODO markers
  * flag API names still to verify against firmware. Full history is in GitHub commit history.
  *
+ * v1.6.24 -- Spotlight mode (night smart, on at night, schedule with from/to), brightness, and the
+ *    camera's schedule and brightness reported back (contributed by PJ). HTTP only for now.
  * v1.6.23 -- Dark mode: Cancel buttons (Edit connection, Add source, discovery, IP recovery) used dark text on a
  *    dark background. They now follow the theme's text color.
  * v1.6.22 -- Version sync (doorbell ring fix is in the Doorbell driver).
@@ -899,10 +901,11 @@ private List tipsTopics() {
                 "<b>schedule</b> (with optional from and to times, HH:mm). The optional <b>brightness</b> (1 to 100%) is the " +
                 "level for manual on and on at night; <b>brightness only</b> changes just that. <b>Set Spotlight Motion</b> " +
                 "sets what the light does when motion turns it on: stay on or flash, its brightness, for how many seconds, " +
-                "and which detections turn it on.") + "</p>",
+                "and which detections (person, vehicle, pet) turn it on.") + "</p>",
                 "<p>" + ("The attributes starting with <b>spotlight</b> (mode, schedule, brightness and the motion " +
-                "settings) show the camera's settings; a change made in the Reolink app shows after a Refresh. Battery cameras that refuse light changes over the normal API can't change these " +
-                "from Hubitat yet.") + "</p>"
+                "settings) show the camera's settings; a change made in the Reolink app shows after a Refresh. These settings use the " +
+                "normal API only, so battery cameras that refuse light changes over it (behind a Home Hub) can't change " +
+                "them from Hubitat yet.") + "</p>"
             ].join("")],
         [id: "recording", label: "Recording presets", title: "Recording presets", group: "Recording & snapshots", icon: "pi-video",
             body: [
