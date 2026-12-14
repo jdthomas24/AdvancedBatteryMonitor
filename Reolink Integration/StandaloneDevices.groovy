@@ -1,6 +1,6 @@
 /**
  * Reolink Standalone Devices (Internal Group Driver)
- * Version: 1.6.23
+ * Version: 1.6.24
  *
  * Not user-facing. One shared instance, managed by the app. A nesting anchor only: each standalone
  * camera/doorbell still has its own Device Bridge (rawSocket is one connection per driver), and
@@ -8,6 +8,7 @@
  * parent?.componentX() call a bridge makes must have a passthrough here to the app; a missing one
  * throws MissingMethodException inside the bridge and never reaches the app's logs.
  *
+ * v1.6.24 -- Version sync; spotlight brightness and mode passthroughs.
  * v1.6.23 -- Version sync (dark mode button fix is in the app).
  * v1.6.22 -- Version sync (doorbell ring fix is in the Doorbell driver).
  * v1.6.21 -- Version sync (Tips page fix is in the app).
@@ -91,6 +92,8 @@ def componentPtzGoToPreset(child, Integer presetId, String dni = null) { parent?
 def componentSavePreset(child, Integer presetId, String name, String dni = null) { parent?.componentSavePreset(child, presetId, name, dni) }
 def componentSetSpotlight(child, Boolean on, String dni = null) { parent?.componentSetSpotlight(child, on, dni) }
 def componentSetSpotlightAuto(child, Boolean on, String dni = null) { parent?.componentSetSpotlightAuto(child, on, dni) }
+def componentSetSpotlightBrightness(child, Integer level, String dni = null) { parent?.componentSetSpotlightBrightness(child, level, dni) }
+def componentSetSpotlightMode(child, Integer mode, Integer level, Map schedule, String dni = null) { parent?.componentSetSpotlightMode(child, mode, level, schedule, dni) }
 def componentSetNightVision(child, String mode, String dni = null) { parent?.componentSetNightVision(child, mode, dni) }
 def componentSetSiren(child, Boolean on, String dni = null) { parent?.componentSetSiren(child, on, dni) }
 def componentSetPir(child, Boolean on, String dni = null) { parent?.componentSetPir(child, on, dni) }

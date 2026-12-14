@@ -1,6 +1,6 @@
 /**
  * Reolink Integration (Parent App)
- * Version: 1.6.23
+ * Version: 1.6.24
  *
  * A "source" is anything answering the Reolink HTTP/JSON API (standalone camera, NVR or Home Hub),
  * each with its own IP and login; NVR/Hub channels are 0..N-1, a standalone camera is channel 0.
@@ -11,6 +11,8 @@
  * device (wired 2-5s, battery loose). Device quirks live in the README and Tips page. TODO markers
  * flag API names still to verify against firmware. Full history is in GitHub commit history.
  *
+ * v1.6.24 -- Spotlight mode (night smart, on at night, schedule with from/to), brightness, and the
+ *    camera's schedule and brightness reported back (contributed by PJ). HTTP only for now.
  * v1.6.23 -- Dark mode: Cancel buttons (Edit connection, Add source, discovery, IP recovery) used dark text on a
  *    dark background. They now follow the theme's text color.
  * v1.6.22 -- Version sync (doorbell ring fix is in the Doorbell driver).
@@ -894,7 +896,15 @@ private List tipsTopics() {
                 "have a rule send <b>on</b> again.") + "</p>",
                 "<p>" + ("Some cameras refuse light changes over the normal API (seen on battery cameras behind a " +
                 "<b>Home Hub Mini</b>). The integration then sends them over the event connection instead, the " +
-                "same way Home Assistant does, so the Device Bridge's event connection needs to be up.") + "</p>"
+                "same way Home Assistant does, so the Device Bridge's event connection needs to be up.") + "</p>",
+                "<p>" + ("<b>Set Spotlight</b> also picks the camera's mode: <b>night smart</b>, <b>on at night</b> or " +
+                "<b>schedule</b> (with optional from and to times, HH:mm). The optional <b>brightness</b> (1 to 100%) is the " +
+                "level for manual on and on at night; <b>brightness only</b> changes just that. What the light does on " +
+                "motion (stay on or flash, and which detections turn it on) stays in the Reolink app.") + "</p>",
+                "<p>" + ("<b>spotlightMode</b>, <b>spotlightSchedule</b> and <b>spotlightBrightness</b> show the camera's " +
+                "settings; a change made in the Reolink app shows after a Refresh. Mode, schedule and brightness use the " +
+                "normal API only, so battery cameras that refuse light changes over it (behind a Home Hub) can't change " +
+                "them from Hubitat yet.") + "</p>"
             ].join("")],
         [id: "recording", label: "Recording presets", title: "Recording presets", group: "Recording & snapshots", icon: "pi-video",
             body: [
@@ -4375,6 +4385,7 @@ def recheckSpotlight(Map data) {
     String key = (current instanceof Map) ? current.keySet().find { it.toString().equalsIgnoreCase("WhiteLed") } : null
     Integer st = (key && current[key] instanceof Map) ? toIntOrNull(current[key].state) : null
     if (st != null) c.receiveSpotlight(st > 0 ? "on" : "off")
+    if (key && current[key] instanceof Map) reportWhiteLed(c, current[key] as Map)
 }
 
 /**
@@ -4456,6 +4467,7 @@ def componentSetSpotlightAuto(child, Boolean on, String dni = null) {
     Integer mode = (key && current[key] instanceof Map) ? toIntOrNull(current[key].mode) : null
     Integer lightState = (key && current[key] instanceof Map) ? toIntOrNull(current[key].state) : null
     if (lightState != null) c.receiveSpotlight(lightState > 0 ? "on" : "off")
+    if (key && current[key] instanceof Map) reportWhiteLed(c, current[key] as Map)
     if (mode == null) {
         if (on == null) {
             logFull "Reolink ${c.displayName}: no spotlight mode returned -- raw: ${current?.toString()?.take(300)}"
@@ -4488,9 +4500,70 @@ def componentSetSpotlightAuto(child, Boolean on, String dni = null) {
     }
 }
 
+/**
+ * Spotlight brightness (WhiteLed "bright", 1-100). Partial write like the auto mode, so on/off
+ * and the mode are untouched. HTTP only: no event-connection fallback for battery cameras yet.
+ */
+def componentSetSpotlightBrightness(child, Integer level, String dni = null) {
+    def c = resolveChild(child, dni)
+    if (level == null || level < 1 || level > 100) {
+        log.warn "Reolink ${c.displayName}: spotlight brightness must be 1 to 100 (got ${level})"
+        return
+    }
+    def sourceId = c.getDataValue("sourceId") as Integer
+    def channel = c.getDataValue("channel") as Integer
+    def out = reolinkApiOutcome(sourceId, "SetWhiteLed", [WhiteLed: [channel: channel, bright: level]], null)
+    if (out.value != null) {
+        logNormal "Reolink ${c.displayName}: spotlight brightness set to ${level}%"
+        c.receiveSpotlightBrightness(level)
+    } else {
+        log.warn "Reolink ${c.displayName}: spotlight brightness not changed -- the camera rejected the request" +
+            (out.rspCode != null ? " (rspCode ${out.rspCode})" : "") + " (Full logging shows its reply)"
+    }
+}
+
+/**
+ * Spotlight mode (WhiteLed "mode": 1 Night Smart, 2 on at night, 3 schedule, as in reolink_aio), with
+ * optional brightness and schedule in the same write. HTTP only, like brightness.
+ */
+def componentSetSpotlightMode(child, Integer mode, Integer level, Map schedule, String dni = null) {
+    def c = resolveChild(child, dni)
+    def channel = c.getDataValue("channel") as Integer
+    Map wl = [channel: channel, mode: mode]
+    if (level != null) wl.bright = level
+    if (schedule) wl.LightingSchedule = schedule
+    def out = reolinkApiOutcome(c.getDataValue("sourceId") as Integer, "SetWhiteLed", [WhiteLed: wl], null)
+    if (out.value == null) {
+        log.warn "Reolink ${c.displayName}: spotlight mode not changed -- the camera rejected the request" +
+            (out.rspCode != null ? " (rspCode ${out.rspCode})" : "") + " (Full logging shows its reply)"
+        return
+    }
+    logNormal "Reolink ${c.displayName}: spotlight mode set to ${spotlightModeName(mode)}" +
+        (level != null ? ", brightness ${level}%" : "") + (schedule ? ", ${scheduleText(schedule)}" : "")
+    c.receiveSpotlightAuto(mode)
+    if (level != null) c.receiveSpotlightBrightness(level)
+    if (schedule) c.receiveSpotlightSettings([schedule: scheduleText(schedule)])
+}
+
+/** Reports the light settings a GetWhiteLed returned (or a write the camera accepted). */
+private void reportWhiteLed(c, Map wl) {
+    Integer bright = toIntOrNull(wl.bright)
+    if (bright != null) c.receiveSpotlightBrightness(bright)
+    Map s = [:]
+    if (wl.LightingSchedule instanceof Map) s.schedule = scheduleText(wl.LightingSchedule as Map)
+    c.receiveSpotlightSettings(s)
+}
+
+private String scheduleText(Map sch) {
+    def two = { v -> String.format("%02d", (toIntOrNull(v) ?: 0) as Integer) }
+    return "${two(sch.StartHour)}:${two(sch.StartMin)}-${two(sch.EndHour)}:${two(sch.EndMin)}"
+}
+
 private String spotlightModeName(Integer mode) {
     if (mode == 0) return "Off"
     if (mode == 1) return "Night Smart Mode"
+    if (mode == 2) return "On at night"
+    if (mode == 3) return "Schedule"
     return "mode ${mode}"
 }
 
