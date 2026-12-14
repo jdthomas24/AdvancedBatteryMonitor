@@ -895,10 +895,14 @@ private List tipsTopics() {
                 "<p>" + ("Some cameras refuse light changes over the normal API (seen on battery cameras behind a " +
                 "<b>Home Hub Mini</b>). The integration then sends them over the event connection instead, the " +
                 "same way Home Assistant does, so the Device Bridge's event connection needs to be up.") + "</p>",
-                "<p>" + ("<b>Set Spotlight Brightness</b> sets the light level, 1 to 100%, without turning it on or " +
-                "off. The <b>spotlightBrightness</b> attribute shows the camera's setting; a change made in the Reolink " +
-                "app shows after a Refresh. Battery cameras that refuse light changes over the normal API can't change " +
-                "brightness from Hubitat yet.") + "</p>"
+                "<p>" + ("<b>Set Spotlight</b> also picks the camera's mode: <b>night smart</b>, <b>on at night</b> or " +
+                "<b>schedule</b> (with optional from and to times, HH:mm). The optional <b>brightness</b> (1 to 100%) is the " +
+                "level for manual on and on at night; <b>brightness only</b> changes just that. <b>Set Spotlight Motion</b> " +
+                "sets what the light does when motion turns it on: stay on or flash, its brightness, for how many seconds, " +
+                "and which detections turn it on.") + "</p>",
+                "<p>" + ("The attributes starting with <b>spotlight</b> (mode, schedule, brightness and the motion " +
+                "settings) show the camera's settings; a change made in the Reolink app shows after a Refresh. Battery cameras that refuse light changes over the normal API can't change these " +
+                "from Hubitat yet.") + "</p>"
             ].join("")],
         [id: "recording", label: "Recording presets", title: "Recording presets", group: "Recording & snapshots", icon: "pi-video",
             body: [
@@ -4379,8 +4383,7 @@ def recheckSpotlight(Map data) {
     String key = (current instanceof Map) ? current.keySet().find { it.toString().equalsIgnoreCase("WhiteLed") } : null
     Integer st = (key && current[key] instanceof Map) ? toIntOrNull(current[key].state) : null
     if (st != null) c.receiveSpotlight(st > 0 ? "on" : "off")
-    Integer bright = (key && current[key] instanceof Map) ? toIntOrNull(current[key].bright) : null
-    if (bright != null) c.receiveSpotlightBrightness(bright)
+    if (key && current[key] instanceof Map) reportWhiteLed(c, current[key] as Map)
 }
 
 /**
@@ -4462,8 +4465,7 @@ def componentSetSpotlightAuto(child, Boolean on, String dni = null) {
     Integer mode = (key && current[key] instanceof Map) ? toIntOrNull(current[key].mode) : null
     Integer lightState = (key && current[key] instanceof Map) ? toIntOrNull(current[key].state) : null
     if (lightState != null) c.receiveSpotlight(lightState > 0 ? "on" : "off")
-    Integer bright = (key && current[key] instanceof Map) ? toIntOrNull(current[key].bright) : null
-    if (bright != null) c.receiveSpotlightBrightness(bright)
+    if (key && current[key] instanceof Map) reportWhiteLed(c, current[key] as Map)
     if (mode == null) {
         if (on == null) {
             logFull "Reolink ${c.displayName}: no spotlight mode returned -- raw: ${current?.toString()?.take(300)}"
@@ -4518,9 +4520,107 @@ def componentSetSpotlightBrightness(child, Integer level, String dni = null) {
     }
 }
 
+/**
+ * Spotlight mode (WhiteLed "mode": 1 Night Smart, 2 on at night, 3 schedule, as in reolink_aio), with
+ * optional brightness and schedule in the same write. HTTP only, like brightness.
+ */
+def componentSetSpotlightMode(child, Integer mode, Integer level, Map schedule, String dni = null) {
+    def c = resolveChild(child, dni)
+    def channel = c.getDataValue("channel") as Integer
+    Map wl = [channel: channel, mode: mode]
+    if (level != null) wl.bright = level
+    if (schedule) wl.LightingSchedule = schedule
+    def out = reolinkApiOutcome(c.getDataValue("sourceId") as Integer, "SetWhiteLed", [WhiteLed: wl], null)
+    if (out.value == null) {
+        log.warn "Reolink ${c.displayName}: spotlight mode not changed -- the camera rejected the request" +
+            (out.rspCode != null ? " (rspCode ${out.rspCode})" : "") + " (Full logging shows its reply)"
+        return
+    }
+    logNormal "Reolink ${c.displayName}: spotlight mode set to ${spotlightModeName(mode)}" +
+        (level != null ? ", brightness ${level}%" : "") + (schedule ? ", ${scheduleText(schedule)}" : "")
+    c.receiveSpotlightAuto(mode)
+    if (level != null) c.receiveSpotlightBrightness(level)
+    if (schedule) c.receiveSpotlightSettings([schedule: scheduleText(schedule)])
+}
+
+/**
+ * What the light does when motion turns it on (WhiteLed NewLightAlarm and wlAiDetectType).
+ * Read-modify-write of both blocks, so fields not given keep the camera's values.
+ * lightMode 1 = stay on, 0 = continuous flashing; light / lightFlicker = seconds for each.
+ */
+def componentSetSpotlightMotion(child, String action, Integer level, Integer seconds, String triggers, String dni = null) {
+    def c = resolveChild(child, dni)
+    def sourceId = c.getDataValue("sourceId") as Integer
+    def channel = c.getDataValue("channel") as Integer
+    def current = reolinkApiCall(sourceId, "GetWhiteLed", [:], channel)
+    String key = (current instanceof Map) ? current.keySet().find { it.toString().equalsIgnoreCase("WhiteLed") } : null
+    Map wlNow = (key && current[key] instanceof Map) ? current[key] as Map : null
+    if (!(wlNow?.NewLightAlarm instanceof Map)) {
+        log.warn "Reolink ${c.displayName}: motion light not changed -- the camera returned no motion light settings"
+        return
+    }
+    Map alarm = new LinkedHashMap(wlNow.NewLightAlarm as Map)
+    if (action) alarm.lightMode = (action == "flash") ? 0 : 1
+    if (level != null) alarm.lightAlarmBright = level
+    if (seconds != null) {
+        boolean flash = action ? action == "flash" : toIntOrNull(alarm.lightMode) == 0
+        alarm[flash ? "lightFlicker" : "light"] = seconds
+    }
+    Map wl = [channel: channel, NewLightAlarm: alarm]
+    if (triggers) {
+        Map types = (wlNow.wlAiDetectType instanceof Map) ? new LinkedHashMap(wlNow.wlAiDetectType as Map) : [:]
+        List<String> want = triggers.split(",")*.trim()
+        types.people = want.contains("person") ? 1 : 0
+        types.vehicle = want.contains("vehicle") ? 1 : 0
+        types.dog_cat = want.contains("pet") ? 1 : 0
+        wl.wlAiDetectType = types
+    }
+    def out = reolinkApiOutcome(sourceId, "SetWhiteLed", [WhiteLed: wl], null)
+    if (out.value == null) {
+        log.warn "Reolink ${c.displayName}: motion light not changed -- the camera rejected the request" +
+            (out.rspCode != null ? " (rspCode ${out.rspCode})" : "") + " (Full logging shows its reply)"
+        return
+    }
+    logNormal "Reolink ${c.displayName}: motion light set" + (action ? ", ${action}" : "") +
+        (level != null ? ", brightness ${level}%" : "") + (seconds != null ? ", ${seconds}s" : "") + (triggers ? ", ${triggers}" : "")
+    reportWhiteLed(c, wlNow + wl)
+}
+
+/** Reports the light settings a GetWhiteLed returned (or a write the camera accepted). */
+private void reportWhiteLed(c, Map wl) {
+    Integer bright = toIntOrNull(wl.bright)
+    if (bright != null) c.receiveSpotlightBrightness(bright)
+    Map s = [:]
+    if (wl.LightingSchedule instanceof Map) s.schedule = scheduleText(wl.LightingSchedule as Map)
+    if (wl.NewLightAlarm instanceof Map) {
+        Map a = wl.NewLightAlarm as Map
+        Integer lm = toIntOrNull(a.lightMode)
+        if (lm != null) s.motion = lm == 0 ? "flash" : "stay on"
+        s.motionBrightness = toIntOrNull(a.lightAlarmBright)
+        s.motionOnSeconds = toIntOrNull(a.light)
+        s.motionFlashSeconds = toIntOrNull(a.lightFlicker)
+    }
+    if (wl.wlAiDetectType instanceof Map) {
+        Map t = wl.wlAiDetectType as Map
+        List<String> on = []
+        if (toIntOrNull(t.people) == 1) on << "person"
+        if (toIntOrNull(t.vehicle) == 1) on << "vehicle"
+        if (toIntOrNull(t.dog_cat) == 1) on << "pet"
+        s.motionTriggers = on ? on.join(", ") : "none"
+    }
+    c.receiveSpotlightSettings(s)
+}
+
+private String scheduleText(Map sch) {
+    def two = { v -> String.format("%02d", (toIntOrNull(v) ?: 0) as Integer) }
+    return "${two(sch.StartHour)}:${two(sch.StartMin)}-${two(sch.EndHour)}:${two(sch.EndMin)}"
+}
+
 private String spotlightModeName(Integer mode) {
     if (mode == 0) return "Off"
     if (mode == 1) return "Night Smart Mode"
+    if (mode == 2) return "On at night"
+    if (mode == 3) return "Schedule"
     return "mode ${mode}"
 }
 
