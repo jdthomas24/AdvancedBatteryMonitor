@@ -52,6 +52,7 @@
       re-read scenes.
      -1.1.1: Number of buttons setting explained on the device page (see the Buttons tip).
      -1.1.2: Vacuum Scene accepts a scene name or ID (the app resolves names).
+     -1.1.3: version bump only (Auto region is in the app).
 */
 
 import groovy.transform.Field
@@ -60,7 +61,7 @@ import java.security.MessageDigest
 import javax.crypto.Cipher
 import javax.crypto.spec.SecretKeySpec
 
-@Field static final String VERSION = "1.1.2"
+@Field static final String VERSION = "1.1.3"
 @Field static final int GRACE_SEC = 90
 @Field static final int PORT = 58867
 @Field static final String SALT = 'TXdfu$jyZ#TZHsg4'

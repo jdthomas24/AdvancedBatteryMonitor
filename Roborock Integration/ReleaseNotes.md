@@ -1,3 +1,22 @@
+**Release: Roborock Integration v1.1.3**
+Sign-in now finds your Roborock server for you with a new **Auto** region.
+
+**Problem:**
+- The Region list only offered US, EU, CN and RU. Roborock has no separate server for places like Australia or Asia, so users there couldn't tell which one to pick, and the wrong one failed with "couldn't find that account".
+
+**The Fix:**
+- New **Auto (find my account)** Region, now the default. Sign-in asks each Roborock server in turn and uses the one that knows your email.
+- Picking a region still works: it's tried first, then the others if it doesn't know the account.
+- Once signed in, the server found shows under your email (for example, "EU server").
+- Already signed in? Nothing changes for you.
+
+**Action needed:**
+- Update through HPM. No Done needed.
+
+Thanks to the Australian user who asked about a server for their region.
+
+---
+
 **Release: Roborock Integration v1.1.2**
 Vacuum Scene now runs a scene by its name, not just its ID.
 

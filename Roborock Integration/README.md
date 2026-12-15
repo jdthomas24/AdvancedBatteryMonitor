@@ -1,6 +1,6 @@
 # Roborock Integration for Hubitat
 
-> **Status: v1.1.2.** Local control of Roborock vacuums. After a one-time sign-in, Hubitat talks straight to the vacuum on your network.
+> **Status: v1.1.3.** Local control of Roborock vacuums. After a one-time sign-in, Hubitat talks straight to the vacuum on your network.
 
 ## What you get
 
@@ -37,7 +37,7 @@ Other models that use L01 (newer: Qrevo, Saros, S8 MaxV) or 1.0 (older: S5 to S8
 ## Set up
 
 1. Open **Integrations** (or **Apps**) and add **Roborock Integration**.
-2. Enter your Roborock account email and region, tap **Email me a sign-in code**, enter the code, then tap **Sign in**.
+2. Enter your Roborock account email (leave Region on **Auto** unless you know your server), tap **Email me a sign-in code**, enter the code, then tap **Sign in**.
 3. Your vacuums appear. Enter each one's **IP address** (set a DHCP reservation in your router so it doesn't change).
 4. Tap **Done**. Each vacuum gets a device and connects within a few seconds (`healthStatus: online`).
 

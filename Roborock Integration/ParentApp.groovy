@@ -35,6 +35,9 @@
      -1.1.2: Vacuum Scene takes a scene name as well as an ID. Digits go straight through as before; a name is
       matched (case-insensitive) on that vacuum's scenes, then any vacuum's. No match logs an error, refreshes the
       list (5-min cooldown) and sends nothing. Idea from loverso (PR #9).
+     -1.1.3: Region "Auto" (the new default) asks each Roborock server (US, EU, CN, RU) in turn for the account and
+      keeps the first that knows it. A picked region is tried first, then the others. The server found shows
+      under the email once signed in. Lookup is redone when the email or Region changes.
 */
 
 import groovy.transform.Field
@@ -44,7 +47,7 @@ import javax.crypto.spec.SecretKeySpec
 import java.security.MessageDigest
 import java.util.concurrent.ConcurrentHashMap
 
-@Field static final String APP_VERSION = "1.1.2"
+@Field static final String APP_VERSION = "1.1.3"
 @Field static final long SCENES_COOLDOWN_MS = 300000L
 @Field static final Map scenesPending = new ConcurrentHashMap()
 @Field static final Map MEM = new ConcurrentHashMap()          // "appId:name" -> per-vacuum data (macs, vacRooms, ipLookups)
@@ -60,8 +63,9 @@ import java.util.concurrent.ConcurrentHashMap
 @Field static final long RESCAN_GAP_MS = 300000L      // Roborock allows home data about 5 times an hour
 @Field static final String NS = "jdthomas24"
 @Field static final String COFFEE_URL = "https://paypal.me/jdthomas24?locale.x=en_US&country.x=US"
-@Field static final Map REGIONS = ["https://usiot.roborock.com": "US", "https://euiot.roborock.com": "EU",
+@Field static final Map REGIONS = ["auto": "Auto (find my account)", "https://usiot.roborock.com": "US", "https://euiot.roborock.com": "EU",
                                    "https://cniot.roborock.com": "CN", "https://ruiot.roborock.com": "RU"]
+@Field static final String US_URL = "https://usiot.roborock.com"
 @Field static final List LOG_LEVELS = ["Errors Only", "Normal", "Full"]
 @Field static final int FULL_LOG_SEC = 1800   // 30 minutes
 
@@ -98,12 +102,12 @@ def mainPage() {
             if (!authData()) {
                 if (vacs) paragraph "<span class='text-color-secondary' style='font-size:14px;'>Signed out. Local control keeps working, and room names stay as last known. Sign in again for scenes, Rescan and finding a changed IP.</span>"
                 input "email", "email", title: "Roborock account email", required: false, submitOnChange: true, width: 8
-                input "region", "enum", title: "Region", options: REGIONS, defaultValue: "https://usiot.roborock.com", width: 4
+                input "region", "enum", title: "Region", options: REGIONS, defaultValue: "auto", width: 4
                 input "sendCode", "button", title: "Email me a sign-in code", width: 6
                 input "pin", "text", title: "Code from the email", required: false, width: 6
                 input "verify", "button", title: "Sign in", width: 6
             } else {
-                paragraph "<span class='text-color-secondary' style='font-size:14px;'>Signed in as ${esc(settings.email)}. Status and commands from Hubitat are local; the cloud is only used for sign-in, Rescan and scenes.</span>"
+                paragraph "<span class='text-color-secondary' style='font-size:14px;'>Signed in as ${esc(settings.email)}${state.regionName ? ' (' + state.regionName + ' server)' : ''}. Status and commands from Hubitat are local; the cloud is only used for sign-in, Rescan and scenes.</span>"
                 input "rescan", "button", title: "Rescan vacuums and rooms", width: 6
                 input "signOut", "button", title: "Sign out", width: 6
             }
@@ -228,7 +232,7 @@ def appButtonHandler(String btn) {
             case "rescan": rescan(); break
             case "signOut":
                 // Room and scene names stay (not sensitive) so devices and cards keep them as last known.
-                ["auth", "authBad", "homeId", "base", "country", "countryCode", "lookupFor"].each { state.remove(it) }
+                ["auth", "authBad", "homeId", "base", "country", "countryCode", "lookupFor", "regionName"].each { state.remove(it) }
                 SECRETS.remove("${app.id}:auth".toString())
                 syncCloudHelper()
                 state.msg = "Signed out. Vacuums keep running locally and room names stay as last known. Scenes, Rescan and finding a changed IP need a sign-in."
@@ -280,7 +284,7 @@ private void verifyCode() {
         state.msg = err(c == 2018 ? "That code didn't work. Check it, or request a new one." :
             c == 3009 ? "Roborock needs you to accept its user agreement. Open the Roborock app, accept it, then sign in here again." :
             c == 3006 ? "Roborock needs you to accept its updated user agreement. Open the Roborock app (sign out and back in if no prompt shows), then try again." :
-            c == 3039 ? "Roborock couldn't find that account in this region. Check the email and Region." :
+            c == 3039 ? "Roborock couldn't find that account on this server. Check the email, or set Region to Auto." :
             "Sign-in failed (${r?.msg ?: 'no reply'}${c ? ', code ' + c : ''}). Request a new code and try again.")
         logE "Roborock sign-in failed: code ${c}, ${r?.msg}"
         return
@@ -345,7 +349,7 @@ private void scan() {
     state.lastScan = now()
     Map detail = null
     try {
-        detail = getJson(state.base ?: settings.region, "/api/v1/getHomeDetail",
+        detail = getJson(baseUrl(), "/api/v1/getHomeDetail",
             ["header_clientid": md5hex(settings.email).bytes.encodeBase64().toString(), "Authorization": auth.token])
     } catch (e) {
         if (authRejected(0, e.toString())) { markAuthBad("Rescan"); state.msg = err("Roborock didn't accept the saved sign-in. Sign out and sign in again."); return }
@@ -674,17 +678,32 @@ String componentLogLevel() { settings.logLevel ?: "Errors Only" }
 
 private String baseUrl() {
     if (!state.base) lookupAccount()
-    return state.base ?: settings.region
+    return state.base ?: pickedRegion() ?: US_URL
 }
 
-// Region server plus the account's country, needed by the v4 sign-in.
+private String pickedRegion() { settings.region && settings.region != "auto" && REGIONS.containsKey(settings.region) ? settings.region : null }
+
+// Finds the account's server plus its country (needed by the v4 sign-in). Auto, or a picked region that
+// doesn't know the email, asks each Roborock server in turn and keeps the first one that answers with a URL.
 private void lookupAccount() {
-    if (state.base && state.lookupFor == settings.email) return
-    Map r = post(settings.region ?: "https://usiot.roborock.com", "/api/v1/getUrlByEmail", "email=${enc(settings.email)}&needtwostepauth=false")
-    state.base = r?.data?.url ?: settings.region
-    state.country = r?.data?.country
-    state.countryCode = r?.data?.countrycode
-    state.lookupFor = settings.email
+    String key = "${settings.email}|${settings.region ?: 'auto'}"
+    if (state.base && state.lookupFor == key) return
+    String picked = pickedRegion()
+    List urls = ([picked] + REGIONS.keySet().findAll { it != "auto" && it != picked }).findAll { it }
+    Map hit = null
+    for (String u : urls) {
+        try {
+            Map r = post(u, "/api/v1/getUrlByEmail", "email=${enc(settings.email)}&needtwostepauth=false")
+            if (r?.code == 200 && r.data?.url) { hit = r.data as Map; break }
+            logD "Roborock account lookup: ${REGIONS[u]} answered ${r?.code} ${r?.msg ?: ''}"
+        } catch (e) { logD "Roborock account lookup: ${REGIONS[u]} didn't answer (${e.message})" }
+    }
+    state.base = hit?.url ?: picked ?: US_URL
+    state.country = hit?.country
+    state.countryCode = hit?.countrycode
+    state.regionName = hit ? (REGIONS[hit.url] ?: hit.url.replaceAll(/^https?:\/\//, "")) : null
+    if (hit) { state.lookupFor = key; logN "Roborock account found on the ${state.regionName} server" }
+    else state.remove("lookupFor")
 }
 
 private Map postForm(String uri, String path, Map body, Map headers) {
@@ -800,6 +819,7 @@ private String vacName(Map v) { getChildDevice(dniFor(v.duid))?.displayName ?: v
 
 private void logN(String m) { if (settings.logLevel in ["Normal", "Full"]) log.info m }
 private void logE(String m) { log.error m }
+private void logD(String m) { if (settings.logLevel == "Full") log.debug m }
 
 // ---------- Tips & Troubleshooting ----------
 @Field static final String DEFAULT_TIP_TOPIC = "local"
