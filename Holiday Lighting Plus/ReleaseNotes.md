@@ -1,3 +1,22 @@
+**Release: Holiday Lighting Plus v1.0.6**
+Two color lists with colored dots, more colors, and a color change speed for each holiday.
+
+**Problem:**
+- All colors were in one long list with no sample next to each name.
+- How fast colors change could only be set once for every holiday.
+
+**The Fix:**
+- Colors are split into two lists side by side: **Whites, warm colors & pinks** and **Greens, blues & purples**.
+- Each color has a colored dot by its name. Your picked colors show as swatches under **Your colors**.
+- 29 colors, new: Peach, Gold, Coral, Crimson, Hot Pink, Lime, Mint, Royal Blue and Lavender.
+- New **Change every** in step 2 when colors shuffle or step through: 15 seconds to 3 hours, or **App default** (the speed in Holiday schedule, now called **Default color change speed**).
+- Everyday lighting's color list has the dots and new colors too.
+
+**Action needed:**
+- Update through HPM. Colors you already picked move into the right list on their own.
+
+---
+
 **Release: Holiday Lighting Plus v1.0.5**
 Holidays are one page again, in three simple steps, and colors are picked by name.
 

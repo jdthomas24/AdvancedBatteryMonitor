@@ -1,5 +1,5 @@
 /*
-    Holiday Lighting Plus  v1.0.5
+    Holiday Lighting Plus  v1.0.6
     Based on Holiday Lighting by Mike Bishop (https://github.com/MikeBishop/hubitat-holiday)
     Copyright (c) 2022 Mike Bishop. MIT License, see LICENSE in this folder.
     Changes copyright (c) 2026 jdthomas24, same license.
@@ -80,7 +80,7 @@ private void getIlluminationConfig(String prefix, Boolean allowOff) {
         }
     }
     else if( mode == RGB ) {
-        input "${prefix}IlluminationColorName", "enum", title: "Color", options: COLORS.keySet().toList(),
+        input "${prefix}IlluminationColorName", "enum", title: "Color", options: colorOptions(WARM_COLORS + COOL_COLORS),
             submitOnChange: true, width: 6
         input "${prefix}IlluminationHex", "text", title: "Or a custom color (like #FFB070)", submitOnChange: true, width: 6
         paragraph rawHtml: true, swatchesHtml([illuminationColorMap(prefix)])
@@ -147,9 +147,9 @@ Map holidayDefinitions() {
             modesToggle("holiday", "Also show during certain modes, any time of day");
         }
         section(title: "<b>Colors</b>") {
-            input "frequency", "enum", title: "Change colors every", options: FREQ_OPTIONS,
+            input "frequency", "enum", title: "Default color change speed", options: FREQ_OPTIONS,
                 defaultValue: DEFAULT_FREQ, width: 6
-            paragraph rawHtml: true, hintHtml("Used by holidays set to Random or Sequential. Static colors are set once."), width: 6
+            paragraph rawHtml: true, hintHtml("For holidays that shuffle or step through colors. Each holiday can set its own speed in step 2."), width: 6
         }
         if( app.getInstallationState() == "COMPLETE" ) {
             section(title: "<b>Add holidays from a list</b>", sectionClass: "app-ui-links") {
@@ -567,8 +567,9 @@ private List tipsTopics() {
             "<p><b>Also show the evening before</b> adds the night before a single-day holiday, like Christmas Eve for Christmas Day. It's off by default.</p>"],
         [id: "colors", label: "Colors", title: "Colors and patterns", group: "Holidays", icon: "pi-palette", body:
             "<ul><li><b>Static:</b> colors are set once and stay.</li>" +
-            "<li><b>Random:</b> colors are shuffled across the lights every few minutes (set in Holiday schedule), avoiding repeats.</li>" +
-            "<li><b>Sequential:</b> colors step through in order.</li></ul>" +
+            "<li><b>Shuffle:</b> colors are shuffled across the lights, avoiding repeats.</li>" +
+            "<li><b>Step through in order:</b> colors move along the lights in order.</li></ul>" +
+            "<p><b>Change every</b> sets how fast a holiday's colors change, from 15 seconds to 3 hours. Leave it on App default to use the speed in Holiday schedule.</p>" +
             "<p><b>Different colors on different lights</b> spreads the colors across your lights. Turn it off to show one color on all lights at a time. " +
             "<b>One at a time</b> changes the lights spread out over the interval instead of all at once.</p>" +
             "<p>Pick colors from the <b>Colors</b> list. For any other shade, type its hex code in <b>Custom colors</b>, like #FF8800 (search \"color picker\" in a browser to find one).</p>"],
@@ -699,25 +700,54 @@ private Map colorMapFor(value) {
 @Field static final Map COLORS = [
     "White": [hue: 0, saturation: 0, level: 100],
     "Warm White": [hue: 8, saturation: 35, level: 100],
+    "Peach": [hue: 8, saturation: 45, level: 100],
+    "Yellow": [hue: 16, saturation: 100, level: 100],
+    "Gold": [hue: 14, saturation: 100, level: 100],
+    "Amber": [hue: 13, saturation: 100, level: 100],
+    "Orange": [hue: 10, saturation: 100, level: 100],
+    "Safety Orange": [hue: 7, saturation: 100, level: 100],
+    "Coral": [hue: 4, saturation: 69, level: 100],
     "Red": [hue: 0, saturation: 100, level: 100],
     "Brick Red": [hue: 4, saturation: 100, level: 100],
-    "Safety Orange": [hue: 7, saturation: 100, level: 100],
-    "Orange": [hue: 10, saturation: 100, level: 100],
-    "Amber": [hue: 13, saturation: 100, level: 100],
-    "Yellow": [hue: 16, saturation: 100, level: 100],
+    "Crimson": [hue: 97, saturation: 90, level: 100],
+    "Raspberry": [hue: 94, saturation: 100, level: 100],
+    "Hot Pink": [hue: 92, saturation: 70, level: 100],
+    "Pink": [hue: 90.78, saturation: 67.84, level: 100],
+    "Lime": [hue: 25, saturation: 100, level: 100],
     "Pastel Green": [hue: 23, saturation: 56, level: 100],
     "Green": [hue: 33, saturation: 100, level: 100],
+    "Mint": [hue: 42, saturation: 45, level: 100],
     "Turquoise": [hue: 47, saturation: 100, level: 100],
     "Aqua": [hue: 50, saturation: 100, level: 100],
     "Sky Blue": [hue: 53, saturation: 91, level: 100],
-    "Navy Blue": [hue: 61, saturation: 100, level: 100],
+    "Royal Blue": [hue: 62, saturation: 75, level: 100],
     "Blue": [hue: 65, saturation: 100, level: 100],
+    "Navy Blue": [hue: 61, saturation: 100, level: 100],
     "Indigo": [hue: 73, saturation: 100, level: 100],
+    "Lavender": [hue: 75, saturation: 35, level: 100],
     "Purple": [hue: 77, saturation: 100, level: 100],
-    "Magenta": [hue: 82, saturation: 100, level: 100],
-    "Pink": [hue: 90.78, saturation: 67.84, level: 100],
-    "Raspberry": [hue: 94, saturation: 100, level: 100]
+    "Magenta": [hue: 82, saturation: 100, level: 100]
 ];
+
+@Field static final List WARM_COLORS = ["White", "Warm White", "Peach", "Yellow", "Gold", "Amber", "Orange", "Safety Orange",
+    "Coral", "Red", "Brick Red", "Crimson", "Raspberry", "Hot Pink", "Pink"];
+@Field static final List COOL_COLORS = ["Lime", "Pastel Green", "Green", "Mint", "Turquoise", "Aqua", "Sky Blue", "Royal Blue",
+    "Blue", "Navy Blue", "Indigo", "Lavender", "Purple", "Magenta"];
+
+// Emoji dots show in any list; real swatches show below once picked.
+@Field static final Map COLOR_DOTS = [
+    "White": "\u26AA", "Warm White": "\u26AA", "Peach": "\uD83D\uDFE0", "Yellow": "\uD83D\uDFE1", "Gold": "\uD83D\uDFE1",
+    "Amber": "\uD83D\uDFE0", "Orange": "\uD83D\uDFE0", "Safety Orange": "\uD83D\uDFE0", "Coral": "\uD83D\uDFE0",
+    "Red": "\uD83D\uDD34", "Brick Red": "\uD83D\uDD34", "Crimson": "\uD83D\uDD34", "Raspberry": "\uD83D\uDD34",
+    "Hot Pink": "\uD83C\uDF38", "Pink": "\uD83C\uDF38", "Lime": "\uD83D\uDFE2", "Pastel Green": "\uD83D\uDFE2",
+    "Green": "\uD83D\uDFE2", "Mint": "\uD83D\uDFE2", "Turquoise": "\uD83D\uDD35", "Aqua": "\uD83D\uDD35",
+    "Sky Blue": "\uD83D\uDD35", "Royal Blue": "\uD83D\uDD35", "Blue": "\uD83D\uDD35", "Navy Blue": "\uD83D\uDD35",
+    "Indigo": "\uD83D\uDFE3", "Lavender": "\uD83D\uDFE3", "Purple": "\uD83D\uDFE3", "Magenta": "\uD83D\uDFE3"
+];
+
+private Map colorOptions(List names) {
+    names.collectEntries{ [(it): "${COLOR_DOTS[it] ?: ""} ${it}".trim()] }
+}
 
 // #endregion
 
@@ -1047,7 +1077,7 @@ private determineNextLightMode(event = null) {
                 // schedule the updates.
                 def handlerName = "conditionalLightUpdate";
                 def child = holidayChild(state.currentHoliday);
-                scheduleHandler(handlerName, holidayFrequency(),
+                scheduleHandler(handlerName, child?.displaySettings()?.frequency ?: holidayFrequency(),
                     child && child.displaySettings().rotation != STATIC &&
                         child.colorMaps().size() > 1 && !state.test
                 );
@@ -1470,7 +1500,7 @@ private LocalTime getLocalTime(prefix) {
 
 // #region Light selection, restore and holiday switch
 
-@Field static final String APP_VERSION = "1.0.5";
+@Field static final String APP_VERSION = "1.0.6";
 @Field static final String APP_NAME = "Holiday Lighting Plus";
 @Field static final String CHILD_NAME = "Holiday Lighting Plus - Holiday";
 @Field static final String DOCS_URL = "https://github.com/jdthomas24/Hubitat-Apps-Drivers/tree/main/Holiday%20Lighting%20Plus";
@@ -1479,6 +1509,9 @@ private LocalTime getLocalTime(prefix) {
 @Field static final String DEFAULT_FREQ = "5";
 
 private String holidayFrequency() { (frequency ?: DEFAULT_FREQ).toString() }
+
+// Shown in each holiday's "Change every" list.
+String defaultFrequencyText() { FREQ_OPTIONS.find{ it.key.toString() == holidayFrequency() }?.value ?: "5 minutes" }
 @Field static final String GATE_EXISTING = "existing";
 @Field static final String GATE_VIRTUAL = "virtual";
 

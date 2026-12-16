@@ -1,5 +1,5 @@
 /*
-    Holiday Lighting Plus - Holiday  v1.0.5
+    Holiday Lighting Plus - Holiday  v1.0.6
     One holiday (dates and colors) for Holiday Lighting Plus.
     Based on Holiday Lighting by Mike Bishop (https://github.com/MikeBishop/hubitat-holiday)
     Copyright (c) 2022 Mike Bishop. Changes copyright (c) 2026 jdthomas24. MIT License, see LICENSE.
@@ -28,6 +28,7 @@ preferences {
 Map mainPage() {
     migrateMode();
     migrateColors();
+    migrateColorLists();
     def valid = holidayIsValid();
     def colors = colorMaps();
     dynamicPage(name: "mainPage", title: displayName() ?: "New holiday", install: true, uninstall: true) {
@@ -55,18 +56,24 @@ Map mainPage() {
             }
         }
         section(title: "<b>2. Colors</b>") {
-            input "holidayColorNames", "enum", title: "Colors", options: COLORS.keySet().toList(), multiple: true,
-                submitOnChange: true, width: 6
+            input "holidayColorsWarm", "enum", title: "Whites, warm colors & pinks", options: colorOptions(WARM_COLORS),
+                multiple: true, submitOnChange: true, width: 3
+            input "holidayColorsCool", "enum", title: "Greens, blues & purples", options: colorOptions(COOL_COLORS),
+                multiple: true, submitOnChange: true, width: 3
             input "holidayCustomColors", "text", title: "Custom colors (optional, like #FF8800, #00AAFF)",
                 submitOnChange: true, width: 6
-            paragraph rawHtml: true, colors ? swatchesHtml(colors) : hintHtml("Pick at least one color.")
+            paragraph rawHtml: true, "<div class='font-semibold mb-1'>Your colors</div>" +
+                (colors ? swatchesHtml(colors) : hintHtml("Pick at least one color, then tap Update.")), width: 6
             input "holidayRotation", "enum", title: "How the colors change", width: 6, submitOnChange: true, defaultValue: STATIC,
-                options: [(STATIC): "They don't, set once", (RANDOM): "Shuffle every few minutes", (SEQUENTIAL): "Step through in order"]
+                options: [(STATIC): "They don't, set once", (RANDOM): "Shuffle them", (SEQUENTIAL): "Step through in order"]
             input "holidayAlignment", "bool", title: "Mix the colors across the lights (off: all lights the same color)",
                 width: 6, defaultValue: true, submitOnChange: true
             if( (holidayRotation ?: STATIC) != STATIC ) {
+                input "holidayFrequency", "enum", title: "Change every", width: 6, submitOnChange: true,
+                    options: [(FREQ_DEFAULT): "App default (${parent?.defaultFrequencyText() ?: "5 minutes"})"] + FREQ_OPTIONS.collectEntries{ [(it.key.toString()): it.value] },
+                    defaultValue: FREQ_DEFAULT
                 input "holidayStagger", "bool", title: "Change the lights one at a time instead of all together",
-                    defaultValue: false, submitOnChange: true
+                    width: 6, defaultValue: false, submitOnChange: true
             }
         }
         section(title: "<b>3. Try it</b>") {
@@ -95,15 +102,38 @@ private void migrateColors() {
         def name = COLORS.find{ k, v -> v.hue == m.hue && v.saturation == m.saturation && v.level == m.level }?.key;
         if( name ) names << name else hexes << HSVtoRGB(m).toUpperCase();
     };
-    if( names ) app.updateSetting("holidayColorNames", [type: "enum", value: names.unique()]);
+    if( names ) {
+        names = names.unique();
+        if( names.findAll{ it in WARM_COLORS } ) app.updateSetting("holidayColorsWarm", [type: "enum", value: names.findAll{ it in WARM_COLORS }]);
+        if( names.findAll{ it in COOL_COLORS } ) app.updateSetting("holidayColorsCool", [type: "enum", value: names.findAll{ it in COOL_COLORS }]);
+        state.pendingColorNames = names;
+    }
     if( hexes ) app.updateSetting("holidayCustomColors", [type: "text", value: hexes.join(", ")]);
     state.legacyColors = maps;
     state.colorIndices.each{ app.removeSetting("holidayColor${it}") };
     ["colorIndices", "nextColorIndex"].each{ state.remove(it) };
 }
 
+// One list of names from v1.0.5 splits into the warm and cool lists.
+private void migrateColorLists() {
+    def old = settings["holidayColorNames"];
+    if( old == null ) return;
+    def names = old instanceof Collection ? old : [old];
+    def warm = names.findAll{ it in WARM_COLORS }, cool = names.findAll{ it in COOL_COLORS };
+    if( warm ) app.updateSetting("holidayColorsWarm", [type: "enum", value: warm]);
+    if( cool ) app.updateSetting("holidayColorsCool", [type: "enum", value: cool]);
+    app.removeSetting("holidayColorNames");
+    state.pendingColorNames = names;
+}
+
+private List pickedColorNames() {
+    def warm = settings["holidayColorsWarm"], cool = settings["holidayColorsCool"];
+    def list = (warm instanceof Collection ? warm : (warm ? [warm] : [])) + (cool instanceof Collection ? cool : (cool ? [cool] : []));
+    return list ?: (state.pendingColorNames ?: []);
+}
+
 List colorMaps() {
-    def maps = namedColorMaps(settings["holidayColorNames"]) + hexList(settings["holidayCustomColors"]).collect{ hexToHsv(it) };
+    def maps = namedColorMaps(pickedColorNames()) + hexList(settings["holidayCustomColors"]).collect{ hexToHsv(it) };
     return maps ?: (state.legacyColors ?: []);
 }
 
@@ -179,7 +209,9 @@ void uninstalled() { parent?.holidayChanged() }
 void initialize() {
     migrateMode();
     migrateColors();
+    migrateColorLists();
     state.remove("legacyColors");
+    state.remove("pendingColorNames");
     def name = displayName();
     if( name && app.label != name ) app.updateLabel(name);
     parent?.holidayChanged();
@@ -245,7 +277,8 @@ Map displaySettings() {
     return [
         alignment: settings["holidayAlignment"] == null ? true : settings["holidayAlignment"],
         rotation: settings["holidayRotation"] ?: STATIC,
-        stagger: settings["holidayStagger"] ?: false
+        stagger: settings["holidayStagger"] ?: false,
+        frequency: settings["holidayFrequency"] && settings["holidayFrequency"] != FREQ_DEFAULT ? settings["holidayFrequency"].toString() : null
     ];
 }
 
@@ -267,7 +300,9 @@ void importPreset(String key) {
     app.updateSetting("holidayRotation", [type: "enum", value: p.pattern]);
     app.updateSetting("holidayAlignment", [type: "bool", value: true]);
     app.updateSetting("holidayStagger", [type: "bool", value: p.pattern == RANDOM]);
-    app.updateSetting("holidayColorNames", [type: "enum", value: p.colors]);
+    def warm = p.colors.findAll{ it in WARM_COLORS }, cool = p.colors.findAll{ it in COOL_COLORS };
+    if( warm ) app.updateSetting("holidayColorsWarm", [type: "enum", value: warm]); else app.removeSetting("holidayColorsWarm");
+    if( cool ) app.updateSetting("holidayColorsCool", [type: "enum", value: cool]); else app.removeSetting("holidayColorsCool");
     app.removeSetting("holidayCustomColors");
     state.importId = key;
     app.updateLabel(p.name);
@@ -354,6 +389,9 @@ private unarray(thing) {
 // #endregion
 
 @Field static final String MODE_PRESET = "preset";
+@Field static final String FREQ_DEFAULT = "default";
+@Field static final Map FREQ_OPTIONS = [0.25: "15 seconds", 0.5: "30 seconds", 1: "1 minute", 5: "5 minutes", 10: "10 minutes",
+    15: "15 minutes", 30: "30 minutes", 60: "1 hour", 180: "3 hours"];
 @Field static final String MODE_CUSTOM = "custom";
 
 // Built-in holidays. Lists in the parent refer to these keys.
@@ -611,24 +649,53 @@ private Map colorMapFor(value) {
 @Field static final Map COLORS = [
     "White": [hue: 0, saturation: 0, level: 100],
     "Warm White": [hue: 8, saturation: 35, level: 100],
+    "Peach": [hue: 8, saturation: 45, level: 100],
+    "Yellow": [hue: 16, saturation: 100, level: 100],
+    "Gold": [hue: 14, saturation: 100, level: 100],
+    "Amber": [hue: 13, saturation: 100, level: 100],
+    "Orange": [hue: 10, saturation: 100, level: 100],
+    "Safety Orange": [hue: 7, saturation: 100, level: 100],
+    "Coral": [hue: 4, saturation: 69, level: 100],
     "Red": [hue: 0, saturation: 100, level: 100],
     "Brick Red": [hue: 4, saturation: 100, level: 100],
-    "Safety Orange": [hue: 7, saturation: 100, level: 100],
-    "Orange": [hue: 10, saturation: 100, level: 100],
-    "Amber": [hue: 13, saturation: 100, level: 100],
-    "Yellow": [hue: 16, saturation: 100, level: 100],
+    "Crimson": [hue: 97, saturation: 90, level: 100],
+    "Raspberry": [hue: 94, saturation: 100, level: 100],
+    "Hot Pink": [hue: 92, saturation: 70, level: 100],
+    "Pink": [hue: 90.78, saturation: 67.84, level: 100],
+    "Lime": [hue: 25, saturation: 100, level: 100],
     "Pastel Green": [hue: 23, saturation: 56, level: 100],
     "Green": [hue: 33, saturation: 100, level: 100],
+    "Mint": [hue: 42, saturation: 45, level: 100],
     "Turquoise": [hue: 47, saturation: 100, level: 100],
     "Aqua": [hue: 50, saturation: 100, level: 100],
     "Sky Blue": [hue: 53, saturation: 91, level: 100],
-    "Navy Blue": [hue: 61, saturation: 100, level: 100],
+    "Royal Blue": [hue: 62, saturation: 75, level: 100],
     "Blue": [hue: 65, saturation: 100, level: 100],
+    "Navy Blue": [hue: 61, saturation: 100, level: 100],
     "Indigo": [hue: 73, saturation: 100, level: 100],
+    "Lavender": [hue: 75, saturation: 35, level: 100],
     "Purple": [hue: 77, saturation: 100, level: 100],
-    "Magenta": [hue: 82, saturation: 100, level: 100],
-    "Pink": [hue: 90.78, saturation: 67.84, level: 100],
-    "Raspberry": [hue: 94, saturation: 100, level: 100]
+    "Magenta": [hue: 82, saturation: 100, level: 100]
 ];
+
+@Field static final List WARM_COLORS = ["White", "Warm White", "Peach", "Yellow", "Gold", "Amber", "Orange", "Safety Orange",
+    "Coral", "Red", "Brick Red", "Crimson", "Raspberry", "Hot Pink", "Pink"];
+@Field static final List COOL_COLORS = ["Lime", "Pastel Green", "Green", "Mint", "Turquoise", "Aqua", "Sky Blue", "Royal Blue",
+    "Blue", "Navy Blue", "Indigo", "Lavender", "Purple", "Magenta"];
+
+// Emoji dots show in any list; real swatches show below once picked.
+@Field static final Map COLOR_DOTS = [
+    "White": "\u26AA", "Warm White": "\u26AA", "Peach": "\uD83D\uDFE0", "Yellow": "\uD83D\uDFE1", "Gold": "\uD83D\uDFE1",
+    "Amber": "\uD83D\uDFE0", "Orange": "\uD83D\uDFE0", "Safety Orange": "\uD83D\uDFE0", "Coral": "\uD83D\uDFE0",
+    "Red": "\uD83D\uDD34", "Brick Red": "\uD83D\uDD34", "Crimson": "\uD83D\uDD34", "Raspberry": "\uD83D\uDD34",
+    "Hot Pink": "\uD83C\uDF38", "Pink": "\uD83C\uDF38", "Lime": "\uD83D\uDFE2", "Pastel Green": "\uD83D\uDFE2",
+    "Green": "\uD83D\uDFE2", "Mint": "\uD83D\uDFE2", "Turquoise": "\uD83D\uDD35", "Aqua": "\uD83D\uDD35",
+    "Sky Blue": "\uD83D\uDD35", "Royal Blue": "\uD83D\uDD35", "Blue": "\uD83D\uDD35", "Navy Blue": "\uD83D\uDD35",
+    "Indigo": "\uD83D\uDFE3", "Lavender": "\uD83D\uDFE3", "Purple": "\uD83D\uDFE3", "Magenta": "\uD83D\uDFE3"
+];
+
+private Map colorOptions(List names) {
+    names.collectEntries{ [(it): "${COLOR_DOTS[it] ?: ""} ${it}".trim()] }
+}
 
 // #endregion
