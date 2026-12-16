@@ -1,0 +1,22 @@
+{
+    "packageName": "Holiday Lighting Plus",
+    "releaseNotes": "v1.0.0: First release. Based on Mike Bishop's Holiday Lighting with the color tools and color picker built in, so nothing else needs to be installed. Pick all RGB lights in one list. Optional restore puts each light back the way it was when holiday or illumination lighting ends. Optional holiday switch (pick one or let the app create one for rules) must be on for holiday lights to show during the holiday schedule.",
+    "documentationLink": "https://github.com/jdthomas24/Hubitat-Apps-Drivers/tree/main/Holiday%20Lighting%20Plus",
+    "author": "jdthomas24",
+    "version": "1.0.0",
+    "minimumHEVersion": "2.3.0",
+    "dateReleased": "2026-12-16",
+    "category": "Lighting",
+    "tags": "Lights & Switches",
+    "apps": [
+        {
+            "id": "5bead0cc-b379-4b17-926a-1d884d649f71",
+            "name": "Holiday Lighting Plus",
+            "namespace": "jdthomas24",
+            "location": "https://raw.githubusercontent.com/jdthomas24/Hubitat-Apps-Drivers/main/Holiday%20Lighting%20Plus/HolidayLightingPlus.groovy",
+            "required": true,
+            "oauth": false,
+            "description": "Themed holiday light shows on RGB lights, with light restore and an optional holiday switch."
+        }
+    ]
+}
