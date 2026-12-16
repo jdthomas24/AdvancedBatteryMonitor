@@ -36,16 +36,16 @@ https://raw.githubusercontent.com/jdthomas24/Hubitat-Apps-Drivers/main/Holiday%2
 
 1. **Lights:** pick your RGB lights (and any switches to turn on during holidays) on the main page. Tap **Done** once so the app is saved.
 2. **Holiday schedule:** the times holiday lights show (sunrise, sunset or a set time, with offsets), how often colors change, and built-in holiday lists to add.
-3. **Add a holiday:** name, date (fixed, a weekday of a month, or Easter, Passover, Rosh Hashanah), colors and color pattern. **Test** shows it for 60 seconds.
+3. **Add a holiday:** pick one from the built-in list (31 holidays, dates worked out every year) or set your own name and date (fixed, a weekday of a month, or based on Easter, Passover or Rosh Hashanah). Then colors and color pattern. **Test** shows it for 60 seconds.
 4. **Everyday lighting** and **Advanced** are optional.
 
 The status card at the top of the main page shows what's showing, what's next, or what's still missing. **Tips & Troubleshooting** in the app covers the details.
 
-If two holidays overlap, the shorter one wins (Christmas Day beats the Christmas season). Single-day holidays also show the day before unless you turn that off in the holiday.
+If two holidays overlap, the shorter one wins (Christmas Day beats the Christmas season). Single-day holidays can also show the evening before (like Christmas Eve), off by default.
 
 ## Holiday switch example
 
-Christmas Day (day before off), holiday times 8:00 to 10:00 AM, holiday switch = Breakfast Light.
+Christmas Day, holiday times 8:00 to 10:00 AM, holiday switch = Breakfast Light.
 
 - Breakfast Light on at 8:30 on Christmas Day: holiday lights start.
 - Breakfast Light off: holiday lights stop (and restore, if that's on).

@@ -1,3 +1,23 @@
+**Release: Holiday Lighting Plus v1.0.3**
+Pick a holiday from a list and its dates are worked out every year. One-day holidays now show one day.
+
+**Problem:**
+- A one-day holiday like Christmas showed as two days (Dec 24 to Dec 25), because "Also show the day before" was on by default.
+- Holidays that move each year (Thanksgiving, Easter, Mother's Day) meant knowing the rule, like "4th Thursday of November", and setting it by hand.
+- The built-in lists had Veterans Day on October 11 and Pentecost one day late.
+
+**The Fix:**
+- New **Pick a holiday** list at the top of each holiday with 31 holidays in calendar order. Picking one fills in the name and the date rule, so it's right every year. Your colors are kept if you already added some.
+- **Also show the evening before** (like Christmas Eve) is now off by default.
+- New **Seasons** list (Christmas Season, Pride Month), and more holidays: Martin Luther King Jr. Day, Mardi Gras, Ash Wednesday, Palm Sunday, Good Friday, Cinco de Mayo, Mother's Day, Father's Day, Yom Kippur, Christmas Eve, New Year's Day and New Year's Eve.
+- Veterans Day is November 11 and Pentecost is 49 days after Easter.
+
+**Action needed:**
+- Update through HPM.
+- Holidays you already made keep their "day before" setting. Open one and turn off **Also show the evening before** if you want just the day.
+
+---
+
 **Release: Holiday Lighting Plus v1.0.2**
 Cleaner setup pages, a status card, Tips & Troubleshooting, and a color picker that works in the newer hub UI.
 

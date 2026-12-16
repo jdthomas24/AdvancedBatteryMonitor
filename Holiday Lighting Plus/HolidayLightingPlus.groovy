@@ -1,5 +1,5 @@
 /*
-    Holiday Lighting Plus  v1.0.2
+    Holiday Lighting Plus  v1.0.3
     Based on Holiday Lighting by Mike Bishop (https://github.com/MikeBishop/hubitat-holiday)
     Copyright (c) 2022 Mike Bishop. MIT License, see LICENSE in this folder.
     Changes copyright (c) 2026 jdthomas24, same license.
@@ -150,7 +150,7 @@ Map holidayDefinitions() {
         }
         if( app.getInstallationState() == "COMPLETE" ) {
             section(title: "<b>Add holidays from a list</b>", sectionClass: "app-ui-links") {
-                input "importSelected", "enum", title: "Lists", options: GetDefaultHolidays().keySet(),
+                input "importSelected", "enum", title: "Lists", options: HOLIDAY_LISTS.keySet().toList(),
                     multiple: true, submitOnChange: true, width: 6
                 if( importSelected ) {
                     href name: "importHref", page: "pageImport", width: 6,
@@ -164,20 +164,20 @@ Map holidayDefinitions() {
 
 Map pageImport() {
     dynamicPage(name: "pageImport", title: "Adding holidays", nextPage: "mainPage") {
-        def existing = (getChildApps() ?: [])*.importId().findAll{ it != null };
+        def existing = (getChildApps() ?: [])*.importId().findAll{ it != null }*.toString();
         importSelected.each { list ->
             section(title: "<b>${list}</b>") {
-                def lines = GetDefaultHolidays()[list].collect { source ->
-                    if( source.id in existing ) return "<div class='text-color-secondary'><i class='pi pi-minus-circle mr-2'></i>${source.name}: already added</div>";
+                def lines = HOLIDAY_LISTS[list].collect { key ->
+                    if( key in existing ) return "<div class='text-color-secondary'><i class='pi pi-minus-circle mr-2'></i>${PRESET_NAMES[key]}: already added</div>";
                     try {
-                        def child = addChildApp("jdthomas24", CHILD_NAME, source.name);
-                        child.importHoliday(source);
-                        existing << source.id;
-                        return "<div class='hub-text-success'><i class='pi pi-check-circle mr-2'></i>${source.name}: added</div>";
+                        def child = addChildApp("jdthomas24", CHILD_NAME, PRESET_NAMES[key]);
+                        child.importPreset(key);
+                        existing << key;
+                        return "<div class='hub-text-success'><i class='pi pi-check-circle mr-2'></i>${PRESET_NAMES[key]}: added</div>";
                     }
                     catch( Exception ex ) {
                         error(ex);
-                        return "<div class='hub-text-danger'><i class='fa-solid fa-exclamation-triangle mr-2'></i>${source.name}: failed (${ex.message})</div>";
+                        return "<div class='hub-text-danger'><i class='fa-solid fa-exclamation-triangle mr-2'></i>${PRESET_NAMES[key]}: failed (${ex.message})</div>";
                     }
                 };
                 paragraph rawHtml: true, pageCss() + lines.join("")
@@ -187,6 +187,27 @@ Map pageImport() {
         runIn(2, "beginStateMachine");
     }
 }
+
+// Keys match the holiday app's built-in catalog.
+@Field static final Map HOLIDAY_LISTS = [
+    "United States": ["newYearsDay", "mlkDay", "valentines", "presidentsDay", "stPatricks", "mothersDay", "memorialDay",
+                      "fathersDay", "juneteenth", "independenceDay", "laborDay", "halloween", "veteransDay", "thanksgiving",
+                      "christmasEve", "christmas", "newYearsEve"],
+    "Seasons": ["christmasSeason", "prideMonth"],
+    "Christian": ["epiphany", "ashWednesday", "palmSunday", "holyWeek", "goodFriday", "easter", "pentecost", "christmas"],
+    "Jewish": ["passover", "roshHashanah", "yomKippur"]
+]
+
+@Field static final Map PRESET_NAMES = [
+    newYearsDay: "New Year's Day", epiphany: "Epiphany", mlkDay: "Martin Luther King Jr. Day", valentines: "Valentine's Day",
+    presidentsDay: "Presidents Day", mardiGras: "Mardi Gras", ashWednesday: "Ash Wednesday", stPatricks: "St. Patrick's Day",
+    palmSunday: "Palm Sunday", holyWeek: "Holy Week", goodFriday: "Good Friday", easter: "Easter", passover: "Passover",
+    cincoDeMayo: "Cinco de Mayo", mothersDay: "Mother's Day", memorialDay: "Memorial Day", pentecost: "Pentecost",
+    prideMonth: "Pride Month", fathersDay: "Father's Day", juneteenth: "Juneteenth", independenceDay: "Independence Day",
+    laborDay: "Labor Day", roshHashanah: "Rosh Hashanah", yomKippur: "Yom Kippur", halloween: "Halloween",
+    veteransDay: "Veterans Day", thanksgiving: "Thanksgiving", christmasSeason: "Christmas Season",
+    christmasEve: "Christmas Eve", christmas: "Christmas Day", newYearsEve: "New Year's Eve"
+]
 
 Map illuminationConfig() {
     dynamicPage(name: "illuminationConfig", title: "Everyday lighting") {
@@ -513,13 +534,13 @@ private List tipsTopics() {
         [id: "how", label: "How it works", title: "How Holiday Lighting Plus works", group: "Getting started", icon: "pi-info-circle", body:
             "<p>This app holds your <b>lights</b>, the <b>holiday schedule</b> (what times holiday lights show) and the options. " +
             "Each <b>holiday</b> is its own app listed under it, with its dates and colors.</p>" +
-            "<p>On a holiday's dates, during the holiday schedule, its colors show on your lights. Outside holidays, the optional " +
+            "<p>On a holiday's dates, during the holiday schedule, its colors show on your lights. Dates are worked out fresh each year. Outside holidays, the optional " +
             "<b>Everyday lighting</b> takes over, or the lights turn off (or go back to how they were, with Restore on).</p>" +
             "<p>If two holidays overlap, the <b>shorter one wins</b>, so a Christmas Day holiday beats a Christmas season that runs all December.</p>"],
         [id: "setup", label: "First setup", title: "Getting set up", group: "Getting started", icon: "pi-list", body:
             "<ul><li>Pick your <b>RGB lights</b> on the main page and tap <b>Done</b> once.</li>" +
             "<li>Open <b>Holiday schedule</b> and set when holiday lights show, for example Sunset to 11:00 PM.</li>" +
-            "<li>Tap <b>Add a holiday</b>, or add a whole list (United States, Christian, Jewish) from Holiday schedule.</li>" +
+            "<li>Tap <b>Add a holiday</b> and pick one from the list, or add a whole list (United States, Seasons, Christian, Jewish) from Holiday schedule.</li>" +
             "<li>In a holiday, use <b>Test</b> to see its colors on the lights for 60 seconds.</li></ul>"],
         [id: "schedule", label: "Holiday schedule", title: "When holiday lights show", group: "Holidays", icon: "pi-clock", body:
             "<p>The schedule applies to every holiday. Use sunrise or sunset with an offset (for example Sunset -15 minutes), or a set time.</p>" +
@@ -530,8 +551,8 @@ private List tipsTopics() {
             "<li><b>Weekday of a month:</b> like the 4th Thursday of November, or the last Monday of May.</li>" +
             "<li><b>Special:</b> Easter, Passover or Rosh Hashanah, worked out each year.</li></ul>" +
             "<p><b>Shift by days</b> moves the date, for example 1 day after Thanksgiving. <b>Date range</b> covers several days, like a whole season.</p>" +
-            "<p>A single-day holiday also shows the <b>day before</b> by default, made for evening displays (Christmas Eve and Christmas night). " +
-            "Turn that off in the holiday for a morning or daytime show.</p>"],
+            "<p><b>Pick a holiday</b> at the top of a holiday fills in its dates. Holidays that move each year (Thanksgiving, Easter, Mother's Day) are worked out every year for you.</p>" +
+            "<p><b>Also show the evening before</b> adds the night before a single-day holiday, like Christmas Eve for Christmas Day. It's off by default.</p>"],
         [id: "colors", label: "Colors", title: "Colors and patterns", group: "Holidays", icon: "pi-palette", body:
             "<ul><li><b>Static:</b> colors are set once and stay.</li>" +
             "<li><b>Random:</b> colors are shuffled across the lights every few minutes (set in Holiday schedule), avoiding repeats.</li>" +
@@ -541,7 +562,7 @@ private List tipsTopics() {
             "<p>Pick a color with the swatch or a preset. The color is saved when you tap Done.</p>"],
         [id: "switch", label: "Holiday switch", title: "Start holiday lights from a switch", group: "Options", icon: "pi-power-off", body:
             "<p>In Advanced, a <b>holiday switch</b> must be on for holiday lights to show. Pick any switch, or let the app create a virtual switch for Rule Machine.</p>" +
-            "<p><b>Example:</b> Christmas Day (day before off), holiday schedule 8:00 to 10:00 AM, holiday switch = Breakfast Light. " +
+            "<p><b>Example:</b> Christmas Day, holiday schedule 8:00 to 10:00 AM, holiday switch = Breakfast Light. " +
             "Turning on Breakfast Light at 8:30 on Christmas Day starts the show. Turning it off ends it. At 10:00 it ends even if the switch is still on. " +
             "On other days the switch does nothing here.</p><p>The app never turns the holiday switch off itself.</p>"],
         [id: "restore", label: "Restore lights", title: "Putting lights back afterward", group: "Options", icon: "pi-replay", body:
@@ -1440,90 +1461,11 @@ private LocalTime getLocalTime(prefix) {
 @Field static final String RGB = "RGB Color";
 
 // Can't be constants because they reference other fields, but effectively constants.
-private Map GetHolidayByID(int id) {
-    final Map RedWhiteAndBlue = [type: RANDOM, colors:[COLORS["Red"], COLORS["White"], COLORS["Blue"]]];
-    final List MasterHolidayList = [
-        // 0
-        [name: "Presidents Day", endDate: [type: ORDINAL, month: Month.FEBRUARY, weekday: DayOfWeek.MONDAY, ordinal: 3], settings: RedWhiteAndBlue],
-        // 1
-        [name: "St. Patrick's Day", endDate: [type: FIXED, month: Month.MARCH, day: 17], settings: [ type: STATIC, colors: [COLORS["Green"]]]],
-        // 2
-        [name: "Memorial Day", endDate: [type: ORDINAL, month: Month.MAY, weekday: DayOfWeek.MONDAY, ordinal: -1], settings: RedWhiteAndBlue],
-        // 3
-        [name: "Pride Month", startDate: [type: FIXED, month: Month.JUNE, day: 1],
-            endDate: [type: FIXED, month: Month.JUNE, day: 30],
-            settings: [ type: SEQUENTIAL,
-                colors: [COLORS["Red"], COLORS["Orange"], COLORS["Yellow"],
-                        COLORS["Green"], COLORS["Blue"], COLORS["Purple"]]
-            ]
-        ],
-        // 4
-        [name: "Juneteenth", endDate: [type: FIXED, month: Month.JUNE, day: 19], settings: RedWhiteAndBlue],
-        // 5
-        [name: "Independence Day", endDate: [type: FIXED, month: Month.JULY, day: 4], settings: RedWhiteAndBlue],
-        // 6
-        [name: "Labor Day", endDate: [type: ORDINAL, month: Month.SEPTEMBER, weekday: DayOfWeek.MONDAY, ordinal: 1], settings: RedWhiteAndBlue],
-        // 7
-        [name: "Veterans Day", endDate: [type: FIXED, month: Month.OCTOBER, day: 11], settings: RedWhiteAndBlue],
-        // 8
-        [name: "Halloween", endDate: [type: FIXED, month: Month.OCTOBER, day: 31], settings: [ type: STATIC,
-            colors: [COLORS["Orange"], COLORS["Indigo"]]]],
-        // 9
-        [name: "Thanksgiving Day", endDate: [type: ORDINAL, month: Month.NOVEMBER, weekday: DayOfWeek.THURSDAY, ordinal: 4],
-            settings: [ type: STATIC, colors: [COLORS["Orange"], COLORS["White"]]]],
-        // 10
-        [name: "Christmas", startDate: [type: ORDINAL, month: Month.NOVEMBER, weekday: DayOfWeek.THURSDAY, ordinal: 4, offset: 1],
-            endDate: [type: FIXED, month: Month.DECEMBER, day: 26],
-            settings: [ type: RANDOM, colors: [COLORS["Red"], COLORS["Green"]]]],
-        // 11
-        [name: "Valentine's Day", endDate: [type: FIXED, month: Month.FEBRUARY, day: 14],
-            settings: [ type: RANDOM, colors: [COLORS["Red"], COLORS["Pink"], COLORS["Raspberry"]]]],
-        // 12
-        [name: "Easter", endDate: [type: SPECIAL, special: "easter"], settings: [ type: STATIC, colors: [COLORS["White"], COLORS["Amber"]]]],
-        // 13
-        [name: "Holy Week", startDate: [type: SPECIAL, special: "easter", offset: -7],
-            endDate: [type: SPECIAL, special: "easter", offset: -1],
-            settings: [ type: STATIC, colors: [COLORS["Purple"]]]],
-        // 14
-        [name: "Pentecost", endDate: [type: SPECIAL, special: "easter", offset: 50], settings: [ type: STATIC, colors: [COLORS["Red"]]]],
-        // 15
-        [name: "Epiphany", endDate: [type: FIXED, month: Month.JANUARY, day: 6], settings: [ type: STATIC, colors: [COLORS["Green"]]]],
-        // 16
-        [name: "Passover", startDate: [type: SPECIAL, special: "passover", offset: -1],
-            endDate: [type: SPECIAL, special: "passover", offset: 7],
-            settings: [ type: STATIC, colors: [COLORS["Blue"], COLORS["Purple"]]]],
-        // 17
-        [name: "Rosh Hashanah", endDate: [type: SPECIAL, special: "roshHashanah"],
-            settings: [ type: STATIC, colors: [COLORS["Red"], COLORS["White"]]]],
-    ];
-    return MasterHolidayList[id];
-}
-
-private Map GetDefaultHolidays() {
-    final Map indices = [
-        "United States": [
-            0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11
-        ],
-        "Christian": [
-            10, 12, 13, 14, 15
-        ],
-        "Jewish": [
-            16, 17
-        ]
-    ];
-    return indices.collectEntries{
-        [it.key, it.value.collect{
-            def holiday = GetHolidayByID(it);
-            holiday["id"] = it;
-            holiday
-        }]
-    }
-}
 // #endregion
 
 // #region Light selection, restore and holiday switch
 
-@Field static final String APP_VERSION = "1.0.2";
+@Field static final String APP_VERSION = "1.0.3";
 @Field static final String APP_NAME = "Holiday Lighting Plus";
 @Field static final String CHILD_NAME = "Holiday Lighting Plus - Holiday";
 @Field static final String DOCS_URL = "https://github.com/jdthomas24/Hubitat-Apps-Drivers/tree/main/Holiday%20Lighting%20Plus";

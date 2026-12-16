@@ -1,5 +1,5 @@
 /*
-    Holiday Lighting Plus - Holiday  v1.0.2
+    Holiday Lighting Plus - Holiday  v1.0.3
     One holiday (dates and colors) for Holiday Lighting Plus.
     Based on Holiday Lighting by Mike Bishop (https://github.com/MikeBishop/hubitat-holiday)
     Copyright (c) 2022 Mike Bishop. Changes copyright (c) 2026 jdthomas24. MIT License, see LICENSE.
@@ -25,17 +25,25 @@ preferences {
 
 Map mainPage() {
     state.colorIndices = state.colorIndices ?: [];
+    if( settings["holidayPreset"] ) {
+        applyPreset(settings["holidayPreset"], false);
+        app.removeSetting("holidayPreset");
+    }
     def valid = holidayIsValid();
     dynamicPage(name: "mainPage", title: holidayName ?: "New holiday", install: true, uninstall: true) {
         section() {
             paragraph rawHtml: true, pageCss() + (valid ? datesSummaryHtml() :
-                messageHtml("warn", "fa-solid fa-exclamation-triangle", "Give the holiday a name and a date."))
+                messageHtml("warn", "fa-solid fa-exclamation-triangle", "Pick a holiday below, or give it a name and a date."))
+            input "holidayPreset", "enum", title: "Pick a holiday (fills in the date for every year)",
+                options: presetOptions(), submitOnChange: true, width: 6
+            paragraph rawHtml: true, hintHtml("Holidays that move each year, like Thanksgiving or Easter, are worked out for you. " +
+                "Your colors are kept if you already added some."), width: 6
             input "holidayName", "text", title: "Name", required: true, submitOnChange: true, width: 6
             if( holidayName && app.label != holidayName ) app.updateLabel(holidayName);
             input "holidaySpan", "bool", title: "Date range (more than one day)", defaultValue: false, submitOnChange: true, width: 6
             if( !holidaySpan ) {
-                input "holidayDayBefore", "bool", title: "Also show the day before (for evening displays)",
-                    defaultValue: true, submitOnChange: true
+                input "holidayDayBefore", "bool", title: "Also show the evening before (like Christmas Eve)",
+                    defaultValue: false, submitOnChange: true
             }
         }
         (holidaySpan ? ["Start", "End"] : ["End"]).each { date ->
@@ -205,48 +213,108 @@ Map displaySettings() {
 String describeDates() {
     def parts = (holidaySpan ? ["Start", "End"] : ["End"]).collect{ describeDate(it) };
     def text = parts.join(" through ");
-    if( !holidaySpan && holidayDayBefore != false ) text += " (and the day before)";
+    if( !holidaySpan && holidayDayBefore == true ) text += ", plus the evening before";
     return text;
 }
 
-Integer importId() { state.importId }
+def importId() { state.importId }
 
-// Fills this holiday from one of the parent's built-in lists.
-void importHoliday(Map source) {
-    app.updateSetting("holidayName", source.name);
-    app.updateLabel(source.name);
-    app.updateSetting("holidaySpan", source.startDate != null);
-    app.updateSetting("holidayDayBefore", true);
-    ["Start", "End"].each { d ->
-        def src = source[d.toLowerCase() + "Date"];
-        if( !src ) return;
-        def key = "holiday${d}";
-        app.updateSetting("${key}Type", src.type);
-        if( src.type == SPECIAL ) {
-            app.updateSetting("${key}Special", src.special);
-        }
-        else {
-            app.updateSetting("${key}Month", src.month.toString());
-            if( src.type == ORDINAL ) {
-                app.updateSetting("${key}Ordinal", src.ordinal.toString());
-                app.updateSetting("${key}Weekday", src.weekday.toString());
-            }
-            else {
-                app.updateSetting("${key}Day", src.day);
-            }
-        }
-        app.updateSetting("${key}Offset", src.offset ?: 0);
-    }
-    def cs = source.settings;
-    app.updateSetting("holidayAlignment", cs.type != STATIC || cs.colors?.size() > 1);
-    app.updateSetting("holidayRotation", cs.type);
-    if( cs.type == RANDOM ) app.updateSetting("holidayStagger", true);
-    state.colorIndices = [];
-    state.nextColorIndex = 0;
-    cs.colors.each { addColor(it) };
-    state.importId = source.id;
+// Called by the parent's "Add holidays from a list".
+void importPreset(String key) {
+    applyPreset(key, true);
 }
 
+// Sets name, dates and pattern from the catalog. Colors are replaced only on import or when there are none yet.
+private void applyPreset(String key, Boolean replaceColors) {
+    def p = PRESETS[key];
+    if( !p ) return;
+    app.updateSetting("holidayName", p.name);
+    app.updateLabel(p.name);
+    app.updateSetting("holidaySpan", p.start != null);
+    app.updateSetting("holidayDayBefore", false);
+    [Start: p.start, End: p.end].each { d, spec ->
+        if( spec ) setDateSpec("holiday${d}", spec);
+    }
+    if( replaceColors || !colorMaps() ) {
+        state.colorIndices = [];
+        state.nextColorIndex = 0;
+        p.colors.each { name -> addColor(COLORS[name]) };
+        app.updateSetting("holidayRotation", p.pattern);
+        app.updateSetting("holidayAlignment", true);
+        app.updateSetting("holidayStagger", p.pattern == RANDOM);
+    }
+    state.importId = key;
+}
+
+private void setDateSpec(String key, Map spec) {
+    ["Month", "Day", "Ordinal", "Weekday", "Special"].each { app.removeSetting("${key}${it}") };
+    app.updateSetting("${key}Type", spec.t);
+    if( spec.t == SPECIAL ) app.updateSetting("${key}Special", spec.s);
+    else app.updateSetting("${key}Month", spec.m);
+    if( spec.t == FIXED ) app.updateSetting("${key}Day", spec.d);
+    if( spec.t == ORDINAL ) {
+        app.updateSetting("${key}Ordinal", spec.o);
+        app.updateSetting("${key}Weekday", spec.w);
+    }
+    app.updateSetting("${key}Offset", spec.off ?: 0);
+}
+
+// Picker options in calendar order, with how each date is worked out.
+private List presetOptions() {
+    PRESETS.collect { k, p ->
+        def when = (p.start ? "${specText(p.start)} to ${specText(p.end)}" : specText(p.end));
+        [(k): "${p.name} (${when})"]
+    }
+}
+
+private String specText(Map spec) {
+    def pre = "";
+    if( spec.off ) pre = "${Math.abs(spec.off)} day${Math.abs(spec.off) > 1 ? "s" : ""} ${spec.off > 0 ? "after" : "before"} ";
+    if( spec.t == SPECIAL ) return pre + SPECIALS[spec.s];
+    def month = Month.valueOf(spec.m).getDisplayName(java.time.format.TextStyle.FULL, Locale.US);
+    if( spec.t == ORDINAL ) {
+        def day = DayOfWeek.valueOf(spec.w).getDisplayName(java.time.format.TextStyle.FULL, Locale.US);
+        return pre + "${ORDINALS[spec.o]} ${day} of ${month}";
+    }
+    return pre + "${month.take(3)} ${spec.d}";
+}
+
+// Built-in holidays. Lists in the parent refer to these keys.
+@Field static final Map PRESETS = [
+    newYearsDay:     [name: "New Year's Day", end: [t: "fixed", m: "JANUARY", d: 1], colors: ["White", "Amber"], pattern: "random"],
+    epiphany:        [name: "Epiphany", end: [t: "fixed", m: "JANUARY", d: 6], colors: ["Amber", "Purple"], pattern: "static"],
+    mlkDay:          [name: "Martin Luther King Jr. Day", end: [t: "ordinal", m: "JANUARY", o: "3", w: "MONDAY"], colors: ["Red", "White", "Blue"], pattern: "static"],
+    valentines:      [name: "Valentine's Day", end: [t: "fixed", m: "FEBRUARY", d: 14], colors: ["Red", "Pink", "Raspberry"], pattern: "random"],
+    presidentsDay:   [name: "Presidents Day", end: [t: "ordinal", m: "FEBRUARY", o: "3", w: "MONDAY"], colors: ["Red", "White", "Blue"], pattern: "random"],
+    mardiGras:       [name: "Mardi Gras", end: [t: "special", s: "easter", off: -47], colors: ["Purple", "Green", "Yellow"], pattern: "random"],
+    ashWednesday:    [name: "Ash Wednesday", end: [t: "special", s: "easter", off: -46], colors: ["Purple"], pattern: "static"],
+    stPatricks:      [name: "St. Patrick's Day", end: [t: "fixed", m: "MARCH", d: 17], colors: ["Green", "Pastel Green"], pattern: "static"],
+    palmSunday:      [name: "Palm Sunday", end: [t: "special", s: "easter", off: -7], colors: ["Green"], pattern: "static"],
+    holyWeek:        [name: "Holy Week", start: [t: "special", s: "easter", off: -7], end: [t: "special", s: "easter", off: -1], colors: ["Purple"], pattern: "static"],
+    goodFriday:      [name: "Good Friday", end: [t: "special", s: "easter", off: -2], colors: ["Red"], pattern: "static"],
+    easter:          [name: "Easter", end: [t: "special", s: "easter"], colors: ["White", "Amber"], pattern: "static"],
+    passover:        [name: "Passover", start: [t: "special", s: "passover", off: -1], end: [t: "special", s: "passover", off: 7], colors: ["Blue", "White"], pattern: "static"],
+    cincoDeMayo:     [name: "Cinco de Mayo", end: [t: "fixed", m: "MAY", d: 5], colors: ["Green", "White", "Red"], pattern: "random"],
+    mothersDay:      [name: "Mother's Day", end: [t: "ordinal", m: "MAY", o: "2", w: "SUNDAY"], colors: ["Pink", "Magenta"], pattern: "static"],
+    memorialDay:     [name: "Memorial Day", end: [t: "ordinal", m: "MAY", o: "-1", w: "MONDAY"], colors: ["Red", "White", "Blue"], pattern: "static"],
+    pentecost:       [name: "Pentecost", end: [t: "special", s: "easter", off: 49], colors: ["Red"], pattern: "static"],
+    prideMonth:      [name: "Pride Month", start: [t: "fixed", m: "JUNE", d: 1], end: [t: "fixed", m: "JUNE", d: 30], colors: ["Red", "Orange", "Yellow", "Green", "Blue", "Purple"], pattern: "sequential"],
+    fathersDay:      [name: "Father's Day", end: [t: "ordinal", m: "JUNE", o: "3", w: "SUNDAY"], colors: ["Blue", "Sky Blue"], pattern: "static"],
+    juneteenth:      [name: "Juneteenth", end: [t: "fixed", m: "JUNE", d: 19], colors: ["Red", "White", "Blue"], pattern: "random"],
+    independenceDay: [name: "Independence Day", end: [t: "fixed", m: "JULY", d: 4], colors: ["Red", "White", "Blue"], pattern: "random"],
+    laborDay:        [name: "Labor Day", end: [t: "ordinal", m: "SEPTEMBER", o: "1", w: "MONDAY"], colors: ["Red", "White", "Blue"], pattern: "static"],
+    roshHashanah:    [name: "Rosh Hashanah", end: [t: "special", s: "roshHashanah"], colors: ["Red", "White"], pattern: "static"],
+    yomKippur:       [name: "Yom Kippur", end: [t: "special", s: "roshHashanah", off: 9], colors: ["White"], pattern: "static"],
+    halloween:       [name: "Halloween", end: [t: "fixed", m: "OCTOBER", d: 31], colors: ["Orange", "Purple"], pattern: "random"],
+    veteransDay:     [name: "Veterans Day", end: [t: "fixed", m: "NOVEMBER", d: 11], colors: ["Red", "White", "Blue"], pattern: "static"],
+    thanksgiving:    [name: "Thanksgiving", end: [t: "ordinal", m: "NOVEMBER", o: "4", w: "THURSDAY"], colors: ["Orange", "Amber"], pattern: "static"],
+    christmasSeason: [name: "Christmas Season", start: [t: "ordinal", m: "NOVEMBER", o: "4", w: "THURSDAY", off: 1], end: [t: "fixed", m: "DECEMBER", d: 26], colors: ["Red", "Green", "White"], pattern: "random"],
+    christmasEve:    [name: "Christmas Eve", end: [t: "fixed", m: "DECEMBER", d: 24], colors: ["Red", "Green", "Warm White"], pattern: "random"],
+    christmas:       [name: "Christmas Day", end: [t: "fixed", m: "DECEMBER", d: 25], colors: ["Red", "Green"], pattern: "random"],
+    newYearsEve:     [name: "New Year's Eve", end: [t: "fixed", m: "DECEMBER", d: 31], colors: ["White", "Amber", "Purple"], pattern: "random"]
+]
+
+// Fills this holiday from one of the parent's built-in lists.
 // #endregion
 
 // #region Dates
@@ -263,7 +331,7 @@ private Boolean dateIsValid(String key) {
 private LocalDate holidayDate(String dateType, int year) {
     if( dateType == "Start" && !holidaySpan ) {
         def end = holidayDate("End", year);
-        return holidayDayBefore == false ? end : end?.minusDays(1);
+        return holidayDayBefore == true ? end?.minusDays(1) : end;
     }
     def key = "holiday${dateType}";
     def type = settings["${key}Type"];
