@@ -28,15 +28,15 @@ https://raw.githubusercontent.com/jdthomas24/Hubitat-Apps-Drivers/main/Holiday%2
 **Manual:** add both files under Apps Code (Import with these URLs), then Apps, Add User App, **Holiday Lighting Plus**.
 
 ```
-https://raw.githubusercontent.com/jdthomas24/Hubitat-Apps-Drivers/main/Holiday%20Lighting%20Plus/HolidayLightingPlus.groovy
-https://raw.githubusercontent.com/jdthomas24/Hubitat-Apps-Drivers/main/Holiday%20Lighting%20Plus/HolidayLightingPlusHoliday.groovy
+https://raw.githubusercontent.com/jdthomas24/Hubitat-Apps-Drivers/main/Holiday%20Lighting%20Plus/ParentApp.groovy
+https://raw.githubusercontent.com/jdthomas24/Hubitat-Apps-Drivers/main/Holiday%20Lighting%20Plus/HolidayApp.groovy
 ```
 
 ## Setup
 
 1. **Lights:** pick your RGB lights (and any switches to turn on during holidays) on the main page. Tap **Done** once so the app is saved.
 2. **Holiday schedule:** the times holiday lights show (sunrise, sunset or a set time, with offsets), how often colors change, and built-in holiday lists to add.
-3. **Add a holiday:** on its **Date** page pick a built-in holiday (31 of them, dates worked out every year) or set your own date (same date every year, a weekday of a month, or based on Easter, Passover or Rosh Hashanah). On **Colors**, add colors and pick a pattern. **Test** shows it for 60 seconds.
+3. **Add a holiday:** one page in three steps. **1. Which holiday:** a built-in holiday (31 of them, dates worked out every year) or your own date. **2. Colors:** pick them by name, or type hex codes for other shades, and choose how they change. **3. Try it:** Test shows it for 60 seconds.
 4. **Everyday lighting** and **Advanced** are optional.
 
 The status card at the top of the main page shows what's showing, what's next, or what's still missing. **Tips & Troubleshooting** in the app covers the details.

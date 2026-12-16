@@ -1,3 +1,24 @@
+**Release: Holiday Lighting Plus v1.0.5**
+Holidays are one page again, in three simple steps, and colors are picked by name.
+
+**Problem:**
+- Splitting a holiday into Date and Colors pages meant extra taps to set up one holiday.
+- The color field showed "[object Object]", and picking a color took a swatch, a preset list and a value field that didn't stay in sync.
+- The two app files had nearly the same name.
+
+**The Fix:**
+- Each holiday is one page: **1. Which holiday**, **2. Colors**, **3. Try it**, with the status card at the top.
+- **Colors** is one list of named colors. For any other shade, type hex codes in **Custom colors** (like #FF8800). The chosen colors show as swatches.
+- Plain wording for the pattern: "They don't, set once", "Shuffle every few minutes" or "Step through in order", plus **Mix the colors across the lights**. "One at a time" only shows when colors change.
+- Everyday lighting picks its color the same way.
+- Files are now **ParentApp.groovy** and **HolidayApp.groovy**. The app names in Hubitat don't change.
+
+**Action needed:**
+- Update through HPM. Colors you already picked move into the new list (or Custom colors) on their own.
+- In the repo, remove HolidayLightingPlus.groovy, HolidayLightingPlusHoliday.groovy and holiday-lights.groovy.
+
+---
+
 **Release: Holiday Lighting Plus v1.0.4**
 Holiday pages are split into Date and Colors, and a holiday is either built-in or your own date.
 
