@@ -1,5 +1,5 @@
 /*
-    Holiday Lighting Plus - Holiday  v1.0.1
+    Holiday Lighting Plus - Holiday  v1.0.2
     One holiday (dates and colors) for Holiday Lighting Plus.
     Based on Holiday Lighting by Mike Bishop (https://github.com/MikeBishop/hubitat-holiday)
     Copyright (c) 2022 Mike Bishop. Changes copyright (c) 2026 jdthomas24. MIT License, see LICENSE.
@@ -25,44 +25,66 @@ preferences {
 
 Map mainPage() {
     state.colorIndices = state.colorIndices ?: [];
-    def name = holidayName ?: "New Holiday";
-    dynamicPage(name: "mainPage", title: name, install: true, uninstall: true) {
+    def valid = holidayIsValid();
+    dynamicPage(name: "mainPage", title: holidayName ?: "New holiday", install: true, uninstall: true) {
         section() {
-            input "holidayName", "text", title: "Holiday name", required: true, submitOnChange: true
+            paragraph rawHtml: true, pageCss() + (valid ? datesSummaryHtml() :
+                messageHtml("warn", "fa-solid fa-exclamation-triangle", "Give the holiday a name and a date."))
+            input "holidayName", "text", title: "Name", required: true, submitOnChange: true, width: 6
             if( holidayName && app.label != holidayName ) app.updateLabel(holidayName);
-            input "holidaySpan", "bool", title: "Date range (more than one day)", defaultValue: false, submitOnChange: true
+            input "holidaySpan", "bool", title: "Date range (more than one day)", defaultValue: false, submitOnChange: true, width: 6
             if( !holidaySpan ) {
                 input "holidayDayBefore", "bool", title: "Also show the day before (for evening displays)",
                     defaultValue: true, submitOnChange: true
             }
         }
-
-        def dates = holidaySpan ? ["Start", "End"] : ["End"];
-        dates.each { date ->
-            section(holidaySpan ? "${date} date" : "Date") {
+        (holidaySpan ? ["Start", "End"] : ["End"]).each { date ->
+            section(title: "<b>${holidaySpan ? "${date} date" : "Date"}</b>") {
                 dateInputs(date);
             }
         }
-        if( holidayIsValid() ) {
-            section() { paragraph "<b>${describeDates()}</b>" }
-        }
-
-        section("Colors") {
+        section(title: "<b>Pattern</b>") {
             displayOptions("holiday");
-            paragraph PICKER_JS, width: 1
         }
         state.colorIndices.eachWithIndex { color, index ->
-            drawColorSection("holiday", color, index);
+            section(title: "<b>Color ${index + 1}</b>") {
+                drawPicker("holidayColor${color}");
+                input "deleteHolidayColor${color}", "button", width: 3,
+                    title: "<i class='pi pi-trash mr-2' aria-hidden='true'></i>Remove",
+                    inputClass: "app-ui-button app-ui-button-secondary"
+            }
         }
         section() {
-            input "addColor", "button", title: "Add Color", width: 4
-            input "testHoliday", "button", title: "Test (60 seconds)", width: 4
+            if( !state.colorIndices ) paragraph rawHtml: true, hintHtml("Add at least one color.")
+            input "addColor", "button", width: 4, title: "<i class='fa-regular fa-plus mr-2' aria-hidden='true'></i>Add color",
+                inputClass: "app-ui-button app-ui-button-secondary"
+            input "testHoliday", "button", width: 4, title: "<i class='pi pi-play mr-2' aria-hidden='true'></i>Test for 60 seconds",
+                inputClass: "app-ui-button app-ui-button-primary"
             if( state.testNote ) {
-                paragraph state.testNote;
+                paragraph rawHtml: true, state.testNote
                 state.remove("testNote");
             }
         }
     }
+}
+
+private String datesSummaryHtml() {
+    def iso = holidayDatesIso();
+    def fmt = DateTimeFormatter.ofPattern("EEE, MMM d, yyyy");
+    def when = iso ? (iso[0] == iso[1] ? LocalDate.parse(iso[0]).format(fmt) :
+        "${LocalDate.parse(iso[0]).format(fmt)} to ${LocalDate.parse(iso[1]).format(fmt)}") : "";
+    return messageHtml("success", "pi pi-calendar", "<b>${describeDates()}</b>" +
+        (when ? "<div class='mt-1' style='font-size:14px;'>Next: ${when}</div>" : ""));
+}
+
+private String hintHtml(String text) {
+    "<div class='text-color-secondary' style='font-size:14px;line-height:1.45;'>${text}</div>"
+}
+
+private String messageHtml(String tone, String icon, String text) {
+    "<div class='p-message p-message-${tone} hlp-message flex align-items-center gap-2 border-round'>" +
+        "<div class='flex-shrink-0'><i class='${icon} text-xl' aria-hidden='true'></i></div>" +
+        "<div class='min-w-0 flex-1'>${text}</div></div>"
 }
 
 private dateInputs(String date) {
@@ -115,7 +137,8 @@ void appButtonHandler(String btn) {
         addColor();
     }
     else if( btn == "testHoliday" ) {
-        state.testNote = colorMaps() ? "Testing on the lights for 60 seconds." : "Add a color first.";
+        state.testNote = colorMaps() ? messageHtml("info", "pi pi-play", "Testing on the lights for 60 seconds.") :
+            messageHtml("warn", "fa-solid fa-exclamation-triangle", "Add a color first.");
         if( colorMaps() ) parent?.testHoliday(app.id);
     }
     else if( btn.startsWith("deleteHolidayColor") ) {
@@ -302,12 +325,9 @@ private unarray(thing) {
 @Field static final String STAGGER = "Stagger";
 @Field final static String ALIGNMENT = "Alignment"
 @Field final static String ROTATION = "Rotation"
-@Field static final String TRASH = "&#128465;"
-
 void debug(String msg) { if( parent?.debugEnabled() ) log.debug "${app.label}: ${msg}" }
 void warn(String msg) { log.warn "${app.label}: ${msg}" }
 
-// #region Shared color tools
 
 private displayOptions(prefix) {
     input "${prefix}${ROTATION}", "enum", title: "Color pattern", width: 4, options: [
@@ -323,82 +343,6 @@ private displayOptions(prefix) {
         width: 4, submitOnChange: true
     if( settings["${prefix}${ALIGNMENT}"] == false && (settings["${prefix}${ROTATION}"] ?: STATIC) == STATIC ) {
         paragraph "With one color on all lights and Static, only the first color is used."
-    }
-}
-
-private String maybeBold(String text, Boolean bold) {
-    if (bold) {
-        return "<b>${text}</b>"
-    } else {
-        return text
-    }
-}
-
-private drawPicker(inputKey) {
-    def inputId = "settings[${inputKey}]";
-    def colorOptions = COLORS.
-        collect{ "<option value=\"${it.value}\">${it.key}</option>" }.
-        join("\n");
-
-    // First, the actual ColorMap input for a literal selection
-    // Everything else transfers its value here.
-    input inputKey, "COLOR_MAP", title: "", required: true, defaultValue: COLORS["White"]
-
-    // Next, inject a color picker (and its scripts) to help with setting
-    // the map:
-    def pickerId = "colorPicker-${inputKey}"
-    paragraph "<input type=\"color\" id=\"${pickerId}\" style=\"width: 95%;\" onChange=\"" +
-        "let mapElement = document.getElementById('${inputId}');" +
-        "mapElement.value = '';" +
-        "hlSyncColors('${pickerId}', '${inputId}');" +
-        "\">" +
-        "<script type=\"text/javascript\">" +
-        "hlOnReady(function() {" +
-        "hlSyncColors(\"${pickerId}\", \"${inputId}\");" +
-        "document.getElementById(\"${inputId}\").addEventListener(\"change\", function () {" +
-        "        hlSyncColors(\"${pickerId}\", \"${inputId}\");" +
-        "    });" +
-        "})" +
-        "</script>", width: 5
-
-    // Then the preset options
-    paragraph "<select onChange=\"" +
-                "let mapElement = document.getElementById('${inputId}');" +
-        "mapElement.value = this.value;" +
-        "hlSyncColors('${pickerId}', '${inputId}');\">" +
-        "${colorOptions}" +
-        "</select>",width: 4
-}
-
-private drawColorSection(prefix, color, index) {
-    def inputKey = "${prefix}Color${color}"
-    debug("Color ${index+1} is ${settings[inputKey]}")
-
-    // For each existing color slot, display four things:
-    section("Color ${index+1}") {
-
-        // Map, picker, and presets displayed here
-        drawPicker(inputKey);
-
-        // And finally a delete button.
-        def delete = TRASH
-        def capPrefix = prefix ? prefix[0].toUpperCase() + prefix[1..-1] : "";
-        input "delete${capPrefix}Color${color}", "button", title: "${delete} Delete", submitOnChange: true, width: 3
-    }
-}
-
-private Map colorMapFor(value) {
-    if( value instanceof Map ) return value;
-    if( !value ) return null;
-    try {
-        return parseJson(value.toString().trim()
-            .replaceAll(/(\w+)\s*:/, '"$1":')
-            .replaceFirst(/^\[/, '{')
-            .replaceFirst(/\]$/, '}'));
-    }
-    catch( Exception ex ) {
-        warn("Ignoring invalid color ${value.inspect()}; re-select it to fix");
-        return null;
     }
 }
 
@@ -502,12 +446,109 @@ private static LocalDate roshHashanahForYear(int year) {
     }
 }
 
+// #endregion
+
+// #region Shared look (same in both apps)
+
+private String pageCss() {
+    """<style>
+  #formApp .hrefElem > .state-incomplete-text, #formApp .hrefElem > .state-complete-text { font-size: 14px !important; }
+  .hlp-heading { font-size: 16px; }
+  .p-message.hlp-message { padding: 0.75rem !important; margin: 0; border: 0 !important; }
+  .hlp-message .text-color-secondary, .hlp-message .hub-text-link, .hlp-message .hub-text-warning,
+  .hlp-message .hub-text-success, .hlp-message .hub-text-danger { color: inherit !important; }
+  .hlp-summary { overflow-wrap: anywhere; }
+  .hlp-swatch-input { width: 100%; height: 42px; border: 1px solid var(--surface-border, rgba(0,0,0,.12)); border-radius: 4px; padding: 2px; background: transparent; cursor: pointer; }
+  @media (max-width: 37.5rem) { .hlp-summary { flex-direction: column; align-items: flex-start !important; } }
+  :root:not(:has([data-hubitat-app-ui-semantics="1"])) #formApp .hub-text-link { color: var(--hubitat-link-color, #1565c0) !important; }
+  :root:not(:has([data-hubitat-app-ui-semantics="1"])) #formApp .hub-text-success { color: var(--hubitat-success-color, #356700) !important; }
+  :root:not(:has([data-hubitat-app-ui-semantics="1"])) #formApp .hub-text-warning { color: var(--hubitat-warning-color, #8a5a00) !important; }
+  :root:not(:has([data-hubitat-app-ui-semantics="1"])) #formApp .hub-text-danger { color: var(--hubitat-validation-color, #b71c1c) !important; }
+  :root:not(:has([data-hubitat-app-ui-semantics="1"])) #formApp .app-ui-links .hrefElem { color: var(--hubitat-link-color, #1565c0) !important; }
+  :root:not(:has([data-hubitat-app-ui-semantics="1"])) #formApp .app-ui-links .hrefElem > .state-incomplete-text,
+  :root:not(:has([data-hubitat-app-ui-semantics="1"])) #formApp .app-ui-links .hrefElem > .state-complete-text { color: var(--text-color-secondary, #616161); }
+  :root:not(:has([data-hubitat-app-ui-semantics="1"])) #formApp button.mdl-button.app-ui-button { background: var(--hubitat-control-background, rgba(158,158,158,.2)); color: var(--hubitat-control-text, #363636); border: 1px solid transparent; border-radius: 4px; box-shadow: 0 2px 2px rgba(0,0,0,.14); }
+  :root:not(:has([data-hubitat-app-ui-semantics="1"])) #formApp button.mdl-button.app-ui-button-primary { background: var(--hubitat-brand-background, #81bc00); color: var(--hubitat-on-brand, #fff); }
+  :root:not(:has([data-hubitat-app-ui-semantics="1"])) #formApp button.mdl-button.app-ui-button-secondary { background: var(--surface-card, #fff); color: var(--hubitat-link-color, #1565c0); border-color: var(--hubitat-control-border, #b0bec5); box-shadow: none; }
+  :root:not(:has([data-hubitat-app-ui-semantics="1"])) #formApp button.mdl-button.app-ui-button-danger { background: var(--hubitat-danger-background, #d32f2f); color: var(--hubitat-on-danger, #fff); }
+  :root:not(:has([data-hubitat-app-ui-semantics="1"])) #formApp .app-ui-navigation .hrefElem { background: transparent; color: var(--hubitat-link-color, #1565c0) !important; border: 0; border-left: 3px solid transparent; border-radius: 0; box-shadow: none; padding: 12px; font-family: inherit; font-size: 16px; }
+  :root:not(:has([data-hubitat-app-ui-semantics="1"])) #formApp .app-ui-navigation .hrefElem::before { display: none; }
+  :root:not(:has([data-hubitat-app-ui-semantics="1"])) #formApp .app-ui-navigation .hrefElem:has(.app-ui-navigation-selected) { background: var(--hubitat-selection-background, #eaf2fc); border-left-color: var(--hubitat-link-color, #1565c0); font-weight: 600; }
+</style>"""
+}
+
+private String maybeBold(String text, Boolean bold) {
+    bold ? "<b>${text}</b>" : text
+}
+
+// Swatch (browser color picker), preset list and the color setting itself. The swatch writes into the
+// setting with an inline handler, since script tags don't run in the newer UI; presets work without it.
+private drawPicker(String key) {
+    def presetKey = "${key}Preset";
+    def preset = settings[presetKey];
+    if( preset ) {
+        if( COLORS[preset] ) app.updateSetting(key, COLORS[preset].toString());
+        app.removeSetting(presetKey);
+    }
+    def map = (preset && COLORS[preset]) ? COLORS[preset] : colorMapFor(settings[key]);
+    paragraph rawHtml: true, colorInputHtml(key, map ? HSVtoRGB(map) : "#ffffff"), width: 2
+    input presetKey, "enum", title: "Preset", options: COLORS.keySet().findAll{ COLORS[it] }.toList(),
+        submitOnChange: true, width: 4
+    input key, "COLOR_MAP", title: "Color (hue, saturation, level)", required: true,
+        defaultValue: COLORS["White"], submitOnChange: true, width: 6
+}
+
+private String colorInputHtml(String key, String hex) {
+    def js = "var h=this.value,r=parseInt(h.substr(1,2),16)/255,g=parseInt(h.substr(3,2),16)/255,b=parseInt(h.substr(5,2),16)/255," +
+        "mx=Math.max(r,g,b),mn=Math.min(r,g,b),d=mx-mn,hu=0;" +
+        "if(d){hu=mx==r?(g-b)/d+(g<b?6:0):mx==g?(b-r)/d+2:(r-g)/d+4;hu/=6;}" +
+        "var v='[hue:'+Math.round(hu*100)+', saturation:'+Math.round(mx?d/mx*100:0)+', level:'+Math.round(mx*100)+']';" +
+        "var n='settings[" + key + "]';" +
+        "var el=document.getElementById(n)||document.querySelector('[name=\"'+n+'\"]');" +
+        "if(el){el.value=v;el.dispatchEvent(new Event('input',{bubbles:true}));el.dispatchEvent(new Event('change',{bubbles:true}));}";
+    return "<div class='text-color-secondary mb-1' style='font-size:14px;'>Pick</div>" +
+        "<input type='color' class='hlp-swatch-input' value='${hex}' onchange=\"${escAttr(js)}\">";
+}
+
+private String escAttr(String s) {
+    s.replace("&", "&amp;").replace("\"", "&quot;").replace("<", "&lt;").replace(">", "&gt;")
+}
+
+private String HSVtoRGB(Map hsv) {
+    float s = (hsv?.saturation ?: 0) / 100, v = (hsv?.level ?: 0) / 100, h = (hsv?.hue ?: 0) / 100;
+    float r, g, b;
+    int i = (int) Math.floor(h * 6);
+    float f = h * 6 - i, p = v * (1 - s), q = v * (1 - f * s), t = v * (1 - (1 - f) * s);
+    switch( i % 6 ) {
+        case 0: r = v; g = t; b = p; break;
+        case 1: r = q; g = v; b = p; break;
+        case 2: r = p; g = v; b = t; break;
+        case 3: r = p; g = q; b = v; break;
+        case 4: r = t; g = p; b = v; break;
+        default: r = v; g = p; b = q;
+    }
+    return "#" + [r, g, b].collect{ String.format("%02x", (int) Math.round(it * 255)) }.join();
+}
+
+// Color settings hold Groovy map text like "[hue:82, saturation:100, level:100]".
+private Map colorMapFor(value) {
+    if( value instanceof Map ) return value;
+    if( !value ) return null;
+    try {
+        return parseJson(value.toString().trim()
+            .replaceAll(/(\w+)\s*:/, '"$1":')
+            .replaceFirst(/^\[/, '{')
+            .replaceFirst(/\]$/, '}'));
+    }
+    catch( Exception ex ) {
+        warn("Ignoring invalid color ${value.inspect()}; re-select it to fix");
+        return null;
+    }
+}
+
 @Field static final Map COLORS = [
-    "Choose a Preset": "",
     "White": [hue: 0, saturation: 0, level: 100],
-    "Magenta": [hue: 82, saturation: 100, level: 100],
-    "Pink": [hue: 90.78, saturation: 67.84, level: 100],
-    "Raspberry": [hue: 94, saturation: 100, level: 100],
+    "Warm White": [hue: 8, saturation: 35, level: 100],
     "Red": [hue: 0, saturation: 100, level: 100],
     "Brick Red": [hue: 4, saturation: 100, level: 100],
     "Safety Orange": [hue: 7, saturation: 100, level: 100],
@@ -522,58 +563,10 @@ private static LocalDate roshHashanahForYear(int year) {
     "Navy Blue": [hue: 61, saturation: 100, level: 100],
     "Blue": [hue: 65, saturation: 100, level: 100],
     "Indigo": [hue: 73, saturation: 100, level: 100],
-    "Purple": [hue: 77, saturation: 100, level: 100]
+    "Purple": [hue: 77, saturation: 100, level: 100],
+    "Magenta": [hue: 82, saturation: 100, level: 100],
+    "Pink": [hue: 90.78, saturation: 67.84, level: 100],
+    "Raspberry": [hue: 94, saturation: 100, level: 100]
 ];
 
-@Field static final String PICKER_JS = '''<script type="text/javascript">
-function hlOnReady(fn) {
-    if (window.jQuery) { jQuery(fn); }
-    else if (document.readyState === "loading") { document.addEventListener("DOMContentLoaded", fn); }
-    else { fn(); }
-}
-function hlSyncColors(pickerId, inputId) {
-    var colorMap = document.getElementById(inputId);
-    var picker = document.getElementById(pickerId);
-    if (!colorMap || !picker) return;
-    var colorStr = colorMap.value;
-    if (colorStr) {
-        try {
-            var c = JSON.parse("{" + colorStr.replace(/(\\w+):/g, '"$1":').slice(1, -1) + "}");
-            if (!isNaN(c.hue) && !isNaN(c.saturation) && !isNaN(c.level)) {
-                var rgb = hlHSVtoRGB(c.hue / 100, c.saturation / 100, c.level / 100);
-                picker.value = "#" + ((1 << 24) + (rgb.r << 16) + (rgb.g << 8) + rgb.b).toString(16).slice(1);
-                return;
-            }
-        } catch (e) { }
-    }
-    var hex = picker.value;
-    var hsv = hlRGBtoHSV(parseInt(hex.substring(1, 3), 16), parseInt(hex.substring(3, 5), 16), parseInt(hex.substring(5, 7), 16));
-    colorMap.value = "[hue:" + hsv.h * 100 + ", saturation:" + hsv.s * 100 + ", level:" + hsv.v * 100 + "]";
-}
-function hlHSVtoRGB(h, s, v) {
-    var r, g, b, i = Math.floor(h * 6), f = h * 6 - i, p = v * (1 - s), q = v * (1 - f * s), t = v * (1 - (1 - f) * s);
-    switch (i % 6) {
-        case 0: r = v; g = t; b = p; break;
-        case 1: r = q; g = v; b = p; break;
-        case 2: r = p; g = v; b = t; break;
-        case 3: r = p; g = q; b = v; break;
-        case 4: r = t; g = p; b = v; break;
-        default: r = v; g = p; b = q;
-    }
-    return { r: Math.round(r * 255), g: Math.round(g * 255), b: Math.round(b * 255) };
-}
-function hlRGBtoHSV(r, g, b) {
-    var max = Math.max(r, g, b), min = Math.min(r, g, b), d = max - min, h;
-    var s = max === 0 ? 0 : d / max, v = max / 255;
-    switch (max) {
-        case min: h = 0; break;
-        case r: h = ((g - b) + d * (g < b ? 6 : 0)) / (6 * d); break;
-        case g: h = ((b - r) + d * 2) / (6 * d); break;
-        default: h = ((r - g) + d * 4) / (6 * d);
-    }
-    return { h: h, s: s, v: v };
-}
-</script>'''
-
 // #endregion
-

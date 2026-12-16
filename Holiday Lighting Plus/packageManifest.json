@@ -1,9 +1,9 @@
 {
     "packageName": "Holiday Lighting Plus",
-    "releaseNotes": "v1.0.1: Each holiday is now its own app nested under Holiday Lighting Plus. Add holidays from the main page or import the built-in lists. Lights, the holiday schedule and options are set once in the parent. Single-day holidays can now skip the day before. Cleaner setup pages: the color change setting has a 5 minute default so it no longer blocks other changes, normal size text, shorter help, and modes tucked behind a switch. Set up your holidays again after updating. v1.0.0: First release. Based on Mike Bishop's Holiday Lighting with the color tools built in, one light list, light restore and an optional holiday switch.",
+    "releaseNotes": "v1.0.2: Cleaner setup in the same style as the Reolink and Sofabaton integrations. Status card at the top of the main page (what's showing, what's next, or what's missing) with a View logs link. Lights and the extra holiday switches are on the main page. The app names itself, no name to set. Holiday schedule, Everyday lighting and Advanced pages are reorganized with short hints. New Tips & Troubleshooting page, setup guide link and Buy Me a Coffee. Colors now have a swatch, a preset list and the color value, and no longer rely on page scripts the newer hub UI doesn't run. v1.0.1: Each holiday is now its own app nested under Holiday Lighting Plus. Add holidays from the main page or import the built-in lists. Lights, the holiday schedule and options are set once in the parent. Single-day holidays can now skip the day before. Cleaner setup pages: the color change setting has a 5 minute default so it no longer blocks other changes, normal size text, shorter help, and modes tucked behind a switch. Set up your holidays again after updating. v1.0.0: First release. Based on Mike Bishop's Holiday Lighting with the color tools built in, one light list, light restore and an optional holiday switch.",
     "documentationLink": "https://github.com/jdthomas24/Hubitat-Apps-Drivers/tree/main/Holiday%20Lighting%20Plus",
     "author": "jdthomas24",
-    "version": "1.0.1",
+    "version": "1.0.2",
     "minimumHEVersion": "2.3.0",
     "dateReleased": "2026-12-16",
     "category": "Lighting",

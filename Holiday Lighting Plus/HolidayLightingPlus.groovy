@@ -1,5 +1,5 @@
 /*
-    Holiday Lighting Plus  v1.0.1
+    Holiday Lighting Plus  v1.0.2
     Based on Holiday Lighting by Mike Bishop (https://github.com/MikeBishop/hubitat-holiday)
     Copyright (c) 2022 Mike Bishop. MIT License, see LICENSE in this folder.
     Changes copyright (c) 2026 jdthomas24, same license.
@@ -23,243 +23,18 @@ definition (
     description: "Themed light shows on RGB lights on holidays, with light restore and an optional holiday switch",
     importUrl: "https://raw.githubusercontent.com/jdthomas24/Hubitat-Apps-Drivers/main/Holiday%20Lighting%20Plus/HolidayLightingPlus.groovy",
     category: "Lighting",
+    singleInstance: true,
     iconUrl: "",
     iconX2Url: ""
 )
 
 preferences {
     page(name: "mainPage")
-    page(name: "deviceSelection")
     page(name: "holidayDefinitions")
     page(name: "pageImport")
     page(name: "illuminationConfig")
     page(name: "advancedOptions")
-}
-
-Map mainPage() {
-    dynamicPage(name: "mainPage", title: "Holiday Lighting Plus", install: true, uninstall: true) {
-        initialize();
-        section() {
-            input "thisName", "text", title: "Name", submitOnChange: true
-            if( thisName ) app.updateLabel("$thisName")
-            def lightCount = lightDevices().size();
-            href(name: "deviceSelectionHref", page: "deviceSelection", title: "Lights",
-                description: lightCount ? "${lightCount} light${lightCount == 1 ? "" : "s"}" : "Pick your RGB lights")
-        }
-        section("Holidays") {
-            if( app.getInstallationState() != "COMPLETE" ) {
-                paragraph "Tap <b>Done</b> once to save, then come back to add holidays."
-            }
-            else {
-                app(name: "holidayApps", appName: "Holiday Lighting Plus - Holiday", namespace: "jdthomas24",
-                    title: "Add a holiday", multiple: true)
-                def next = holidayList()[0];
-                if( next ) paragraph "${next.active ? "Showing now" : "Next up"}: <b>${next.name}</b> (${next.start} to ${next.end})"
-            }
-            href(name: "holidaySelectionHref", page: "holidayDefinitions", title: "Holiday schedule and options",
-                description: holidayScheduleSummary())
-        }
-        section("Everyday lighting") {
-            href(name: "illuminationConfigHref", page: "illuminationConfig", title: "Non-holiday lighting",
-                description: "Optional white or color lighting outside holidays")
-        }
-        section("Advanced") {
-            href(name: "advancedHref", page: "advancedOptions", title: "Advanced options",
-                description: "Restore lights, holiday switch, pause and hub variables")
-            input "debugSpew", "bool", title: "Debug logging", submitOnChange: true, defaultValue: false
-        }
-    }
-}
-
-Map deviceSelection() {
-    debug("Rendering deviceSelection");
-    dynamicPage(name: "deviceSelection", title: "Devices to Use") {
-        section("Devices for Holiday Display") {
-            input "holidayLights", "capability.colorControl", title: "RGB lights",
-                multiple: true, submitOnChange: true
-            syncLightSlots();
-        }
-        debug("Finished with deviceSelection");
-    }
-}
-
-Map advancedOptions() {
-    debug("Rendering advancedOptions");
-    dynamicPage(name: "advancedOptions", title: "Advanced Options") {
-        def booleanVars = getGlobalVarsByType("boolean").collect{ it.key }
-        def stringVars = getGlobalVarsByType("string").collect{ it.key }
-
-        section("Suspend Holiday Lighting") {
-            input "suspendSwitch", "capability.switch",
-                title: "Switch to pause all instructions to lights"
-            if( suspendSwitchOrientation == null ) {
-                suspendSwitchOrientation = true;
-            }
-            input "suspendSwitchOrientation", "bool",
-                title: "Pause when switch is " +
-                    maybeBold("on", suspendSwitchOrientation == true) + " or " +
-                    maybeBold("off", suspendSwitchOrientation == false),
-                defaultValue: true, submitOnChange: true
-            if( booleanVars.any() ) {
-                if( suspendVarOrientation == null ) {
-                    suspendVarOrientation = true;
-                }
-                input "suspendVar", "enum", options: booleanVars.sort(),
-                    title: "Variable to pause all instructions to lights when true"
-                input "suspendVarOrientation", "bool",
-                    title: "Pause when variable is " +
-                        maybeBold("true", suspendVarOrientation == true) + " or " +
-                        maybeBold("false", suspendVarOrientation == false),
-                    defaultValue: true, submitOnChange: true
-            }
-        }
-        section("Restore Lights Afterward") {
-            input "restoreLights", "bool",
-                title: "When holiday or illumination lighting ends, put the lights back the way they were",
-                defaultValue: false, submitOnChange: true
-            if( restoreLights ) {
-                paragraph "Each light's on/off, level and color are saved before the app changes it and put back afterward. " +
-                    "With this off, the lights just turn off."
-            }
-        }
-        section("Holiday Switch") {
-            paragraph "Optional. Holiday lights only show while this switch is on <b>and</b> it's inside the holiday schedule."
-            input "holidayGateType", "enum", title: "Holiday switch",
-                options: [(GATE_NONE): "None (show whenever the schedule allows)",
-                          (GATE_EXISTING): "Use a switch I pick",
-                          (GATE_VIRTUAL): "Create a switch for rules"],
-                defaultValue: GATE_NONE, submitOnChange: true
-            if( holidayGateType == GATE_EXISTING ) {
-                input "holidayGateSwitch", "capability.switch", title: "Switch", submitOnChange: true
-            }
-            else if( holidayGateType == GATE_VIRTUAL ) {
-                def gate = getChildDevice(gateDni());
-                paragraph gate ? "Switch: <b>${gate.displayName}</b>. Use it in Rule Machine or any app." :
-                    "The switch is created when you tap Done."
-            }
-        }
-        section("Notify other apps of Holiday Lighting actions") {
-            if( stringVars.any() ) {
-                input "holidayNameVar", "enum", options: stringVars.sort(),
-                    title: "Variable to indicate current holiday"
-            }
-            if( booleanVars.any() ) {
-                input "holidayVar", "enum", options: booleanVars.sort(),
-                    title: "Variable to indicate holiday lights are being shown"
-                input "illuminationTriggeredVar", "enum", options: booleanVars.sort(),
-                    title: "Variable to indicate illumination was triggered"
-            }
-        }
-        debug("Finished with advancedOptions");
-    }
-}
-
-Map holidayDefinitions() {
-    dynamicPage(name: "holidayDefinitions", title: "Holiday schedule and options") {
-        section("When holiday lights show") {
-            paragraph "Applies to every holiday. If two holidays overlap, the shorter one wins."
-            selectStartStopTimes("holiday", "Show holiday lights");
-        }
-        section("Options") {
-            input "frequency", "enum", title: "Change colors every",
-                options: FREQ_OPTIONS, defaultValue: DEFAULT_FREQ, width: 6
-            input "switchesForHoliday", "capability.switch", multiple: true, width: 6,
-                title: "Also turn on these switches"
-        }
-        if( app.getInstallationState() == "COMPLETE" ) {
-            section("Add holidays from a list") {
-                input "importSelected", "enum", title: "Lists", options: GetDefaultHolidays().keySet(),
-                    multiple: true, submitOnChange: true, width: 6
-                if( importSelected ) {
-                    href(name: "importHref", page: "pageImport", title: "Add them", width: 6)
-                }
-            }
-        }
-    }
-}
-
-Map pageImport() {
-    dynamicPage(name: "pageImport", title: "Importing holidays", nextPage: "holidayDefinitions") {
-        def existing = getChildApps()*.importId().findAll{ it != null };
-        importSelected.each { list ->
-            section(list) {
-                GetDefaultHolidays()[list].each { source ->
-                    if( source.id in existing ) {
-                        paragraph "${source.name}: already added"
-                        return;
-                    }
-                    try {
-                        def child = addChildApp("jdthomas24", "Holiday Lighting Plus - Holiday", source.name);
-                        child.importHoliday(source);
-                        existing << source.id;
-                        paragraph "${source.name}: added"
-                    }
-                    catch( Exception ex ) {
-                        error(ex);
-                        paragraph "${source.name}: failed (${ex.message})"
-                    }
-                }
-            }
-        }
-        app.removeSetting("importSelected");
-        runIn(2, "beginStateMachine");
-    }
-}
-
-Map illuminationConfig() {
-    debug("Rendering illuminationConfig");
-    dynamicPage(name: "illuminationConfig", title: "Illumination Configuration") {
-        section() {
-            paragraph "Everyday lighting during the schedule below, always on or only with activity. " +
-                "Holiday colors win when schedules overlap, unless there's activity."
-
-            paragraph PICKER_JS, width:1;
-        }
-        section("Control Switch") {
-            input "illuminationSwitch", "capability.switch",
-                title: "Switch to control/reflect illumination state",
-                submitOnChange: true
-        }
-        section("Schedule") {
-            selectStartStopTimes("illumination", "Illumination");
-        }
-
-        def anySensors = motionTriggers || contactTriggers || lockTriggers;
-        def anyTriggers = anySensors || illuminationSwitch;
-        section("Activity Sensors") {
-            input "motionTriggers", "capability.motionSensor",
-                title: "Motion sensors to trigger lights when active",
-                multiple: true, submitOnChange: true
-            input "contactTriggers", "capability.contactSensor",
-                title: "Contact sensors to trigger lights when open",
-                multiple: true, submitOnChange: true
-            input "lockTriggers", "capability.lock",
-                title: "Locks to trigger lights when unlocked",
-                multiple: true, submitOnChange: true
-
-            if( anySensors ) {
-                input "duration", "number", title: "How many minutes to stay illuminated after sensor activity stops?"
-            }
-        }
-        def untriggeredMode = settings["untriggeredIlluminationMode"];
-        if( anyTriggers ) {
-            section("Lights When " + (anySensors ? "Activity Detected" : "Switched On")) {
-                getIlluminationConfig("triggered", false);
-                input "otherIlluminationSwitches", "capability.switch",
-                    title: "Other switches to turn on", multiple: true
-            }
-        }
-        else if( untriggeredMode == null || untriggeredMode == OFF ) {
-            app.updateSetting("untriggeredIlluminationMode",
-                lightDevices()*.
-                    hasCapability("ColorTemperature").any{ a -> a } ?
-                    CT : RGB);
-        }
-
-        section("Lights " + (anyTriggers ? "When Idle" : "During Illumination Period")) {
-            getIlluminationConfig("untriggered", anyTriggers);
-        }
-    }
+    page(name: "tipsPage")
 }
 
 private void getIlluminationConfig(String prefix, Boolean allowOff) {
@@ -310,23 +85,222 @@ private void getIlluminationConfig(String prefix, Boolean allowOff) {
 
 }
 
-private selectStartStopTimes(prefix, description) {
-    input "${prefix}StartTime", "enum", title: "${description} from...",
-        width: 6, options: TIME_OPTIONS, submitOnChange: true
-    input "${prefix}StopTime", "enum", title: "${description} until...",
-        width: 6, options: TIME_OPTIONS, submitOnChange: true
-    ["Start", "Stop"].each {
-        if( settings["${prefix}${it}Time"] == CUSTOM ) {
-            input "${prefix}${it}TimeCustom", "time", title: "${it} time", width: 6
+// #region Pages
+
+Map mainPage() {
+    initialize();
+    def installed = app.getInstallationState() == "COMPLETE";
+    def holidays = installed ? holidayList() : [];
+    dynamicPage(name: "mainPage", title: "", install: true, uninstall: true) {
+        section(sectionClass: "hlp-overview") {
+            paragraph rawHtml: true, pageCss() + tipsCardCss() + overviewHtml(installed, holidays)
         }
-        else if (settings["${prefix}${it}Time"]) {
-            input "${prefix}${it}TimeOffset", "number", title: "${it} offset (minutes, - for before)", width: 6, range: "-240..240"
+        section(title: "<b>Lights</b>") {
+            input "holidayLights", "capability.colorControl", title: "RGB lights", multiple: true,
+                submitOnChange: true, width: 6
+            input "switchesForHoliday", "capability.switch", title: "Also turn on during holidays",
+                multiple: true, width: 6
+            syncLightSlots();
+        }
+        section(title: "<b>Holidays</b>", sectionClass: "app-ui-links") {
+            if( installed ) {
+                app(name: "holidayApps", appName: CHILD_NAME, namespace: "jdthomas24",
+                    title: "Add a holiday", multiple: true)
+            }
+            else {
+                paragraph rawHtml: true, messageHtml("info", "pi pi-info-circle",
+                    "Tap <b>Done</b> once to save, then open the app again to add holidays.")
+            }
+            href name: "scheduleHref", page: "holidayDefinitions",
+                title: "<i class='pi pi-clock mr-2' aria-hidden='true'></i>Holiday schedule",
+                description: holidayScheduleSummary(), width: 12
+        }
+        section(title: "<b>More</b>", sectionClass: "app-ui-links") {
+            href name: "illuminationConfigHref", page: "illuminationConfig",
+                title: "<i class='pi pi-sun mr-2' aria-hidden='true'></i>Everyday lighting",
+                description: illuminationSummary(), width: 6
+            href name: "advancedHref", page: "advancedOptions",
+                title: "<i class='pi pi-sliders-h mr-2' aria-hidden='true'></i>Advanced",
+                description: advancedSummary(), width: 6
+        }
+        section(title: "<b>Help & Support</b>", sectionClass: "app-ui-links hlp-support") {
+            href name: "tips", title: "<i class='pi pi-info-circle' aria-hidden='true'></i>Tips & Troubleshooting",
+                page: "tipsPage", description: "How it works and what to check", width: 4, style: "margin:8px;"
+            paragraph rawHtml: true, supportLinkHtml(DOCS_URL, "pi pi-book", "Setup guide", "README on GitHub"), width: 4
+            paragraph rawHtml: true, supportLinkHtml(PAYPAL_URL, "fa-solid fa-mug-hot", "Buy Me a Coffee", "Support development"), width: 4
+        }
+        section {
+            paragraph rawHtml: true, "<div class='text-center text-color-secondary text-xs mt-2'>Holiday Lighting Plus v${APP_VERSION}</div>"
         }
     }
+}
+
+Map holidayDefinitions() {
+    dynamicPage(name: "holidayDefinitions", title: "Holiday schedule") {
+        section(title: "<b>When holiday lights show</b>") {
+            paragraph rawHtml: true, pageCss() + hintHtml("Applies to every holiday. If two holidays overlap, the shorter one wins.")
+            timeRow("holiday", "Start", "From");
+            timeRow("holiday", "Stop", "Until");
+            modesToggle("holiday", "Also show during certain modes, any time of day");
+        }
+        section(title: "<b>Colors</b>") {
+            input "frequency", "enum", title: "Change colors every", options: FREQ_OPTIONS,
+                defaultValue: DEFAULT_FREQ, width: 6
+            paragraph rawHtml: true, hintHtml("Used by holidays set to Random or Sequential. Static colors are set once."), width: 6
+        }
+        if( app.getInstallationState() == "COMPLETE" ) {
+            section(title: "<b>Add holidays from a list</b>", sectionClass: "app-ui-links") {
+                input "importSelected", "enum", title: "Lists", options: GetDefaultHolidays().keySet(),
+                    multiple: true, submitOnChange: true, width: 6
+                if( importSelected ) {
+                    href name: "importHref", page: "pageImport", width: 6,
+                        title: "<i class='fa-regular fa-plus mr-2' aria-hidden='true'></i>Add them",
+                        description: "Each holiday becomes its own app you can edit"
+                }
+            }
+        }
+    }
+}
+
+Map pageImport() {
+    dynamicPage(name: "pageImport", title: "Adding holidays", nextPage: "mainPage") {
+        def existing = (getChildApps() ?: [])*.importId().findAll{ it != null };
+        importSelected.each { list ->
+            section(title: "<b>${list}</b>") {
+                def lines = GetDefaultHolidays()[list].collect { source ->
+                    if( source.id in existing ) return "<div class='text-color-secondary'><i class='pi pi-minus-circle mr-2'></i>${source.name}: already added</div>";
+                    try {
+                        def child = addChildApp("jdthomas24", CHILD_NAME, source.name);
+                        child.importHoliday(source);
+                        existing << source.id;
+                        return "<div class='hub-text-success'><i class='pi pi-check-circle mr-2'></i>${source.name}: added</div>";
+                    }
+                    catch( Exception ex ) {
+                        error(ex);
+                        return "<div class='hub-text-danger'><i class='fa-solid fa-exclamation-triangle mr-2'></i>${source.name}: failed (${ex.message})</div>";
+                    }
+                };
+                paragraph rawHtml: true, pageCss() + lines.join("")
+            }
+        }
+        app.removeSetting("importSelected");
+        runIn(2, "beginStateMachine");
+    }
+}
+
+Map illuminationConfig() {
+    dynamicPage(name: "illuminationConfig", title: "Everyday lighting") {
+        section() {
+            paragraph rawHtml: true, pageCss() + hintHtml("Optional lighting outside holidays, always on during its schedule or only with activity. " +
+                "Holiday colors win when schedules overlap, unless there's activity.")
+        }
+        section(title: "<b>Schedule</b>") {
+            timeRow("illumination", "Start", "From");
+            timeRow("illumination", "Stop", "Until");
+            modesToggle("illumination", "Also on during certain modes, any time of day");
+        }
+        section(title: "<b>Control switch</b>") {
+            input "illuminationSwitch", "capability.switch", title: "Switch that turns everyday lighting on and shows its state",
+                submitOnChange: true
+        }
+
+        def anySensors = motionTriggers || contactTriggers || lockTriggers;
+        def anyTriggers = anySensors || illuminationSwitch;
+        section(title: "<b>Activity</b>") {
+            input "motionTriggers", "capability.motionSensor", title: "Motion (active)", multiple: true, submitOnChange: true, width: 4
+            input "contactTriggers", "capability.contactSensor", title: "Contacts (open)", multiple: true, submitOnChange: true, width: 4
+            input "lockTriggers", "capability.lock", title: "Locks (unlocked)", multiple: true, submitOnChange: true, width: 4
+            if( anySensors ) {
+                input "duration", "number", title: "Stay on this many minutes after activity stops", width: 6
+            }
+        }
+        def untriggeredMode = settings["untriggeredIlluminationMode"];
+        if( anyTriggers ) {
+            section(title: "<b>Lights " + (anySensors ? "with activity" : "when switched on") + "</b>") {
+                getIlluminationConfig("triggered", false);
+                input "otherIlluminationSwitches", "capability.switch", title: "Also turn on", multiple: true
+            }
+        }
+        else if( untriggeredMode == null || untriggeredMode == OFF ) {
+            app.updateSetting("untriggeredIlluminationMode",
+                lightDevices()*.hasCapability("ColorTemperature").any{ a -> a } ? CT : RGB);
+        }
+        section(title: "<b>Lights " + (anyTriggers ? "when idle" : "during the schedule") + "</b>") {
+            getIlluminationConfig("untriggered", anyTriggers);
+        }
+    }
+}
+
+Map advancedOptions() {
+    dynamicPage(name: "advancedOptions", title: "Advanced") {
+        def booleanVars = getGlobalVarsByType("boolean").collect{ it.key }.sort();
+        def stringVars = getGlobalVarsByType("string").collect{ it.key }.sort();
+
+        section(title: "<b>Restore lights</b>") {
+            paragraph rawHtml: true, pageCss()
+            input "restoreLights", "bool", title: "Put lights back the way they were when holiday or everyday lighting ends",
+                defaultValue: false, submitOnChange: true
+            paragraph rawHtml: true, hintHtml("Saves each light's on/off, level and color before changing it. With this off, the lights just turn off.")
+        }
+        section(title: "<b>Holiday switch</b>") {
+            paragraph rawHtml: true, hintHtml("Holiday lights only show while this switch is on <b>and</b> it's inside the holiday schedule.")
+            input "holidayGateType", "enum", title: "Holiday switch", width: 6, submitOnChange: true, defaultValue: GATE_NONE,
+                options: [(GATE_NONE): "None", (GATE_EXISTING): "Use a switch I pick", (GATE_VIRTUAL): "Create a switch for rules"]
+            if( holidayGateType == GATE_EXISTING ) {
+                input "holidayGateSwitch", "capability.switch", title: "Switch", submitOnChange: true, width: 6
+            }
+            else if( holidayGateType == GATE_VIRTUAL ) {
+                def gate = getChildDevice(gateDni());
+                paragraph rawHtml: true, gate ? messageHtml("success", "pi pi-check-circle", "<b>${gate.displayName}</b> is ready to use in Rule Machine or any app.") :
+                    messageHtml("info", "pi pi-info-circle", "The switch is created when you tap Done."), width: 6
+            }
+        }
+        section(title: "<b>Pause</b>") {
+            paragraph rawHtml: true, hintHtml("Stops all changes to the lights while paused. The lights stay as they are.")
+            input "suspendSwitch", "capability.switch", title: "Pause switch", submitOnChange: true, width: 6
+            if( suspendSwitch ) {
+                input "suspendSwitchOrientation", "bool", width: 6, defaultValue: true, submitOnChange: true,
+                    title: "Pause when the switch is " + maybeBold("on", suspendSwitchOrientation != false) + " or " + maybeBold("off", suspendSwitchOrientation == false)
+            }
+            if( booleanVars ) {
+                input "suspendVar", "enum", options: booleanVars, title: "Pause variable", submitOnChange: true, width: 6
+                if( suspendVar ) {
+                    input "suspendVarOrientation", "bool", width: 6, defaultValue: true, submitOnChange: true,
+                        title: "Pause when the variable is " + maybeBold("true", suspendVarOrientation != false) + " or " + maybeBold("false", suspendVarOrientation == false)
+                }
+            }
+        }
+        if( stringVars || booleanVars ) {
+            section(title: "<b>Hub variables</b>") {
+                paragraph rawHtml: true, hintHtml("Let rules and dashboards see what this app is doing.")
+                if( stringVars ) input "holidayNameVar", "enum", options: stringVars, title: "Current holiday name (string)", width: 6
+                if( booleanVars ) {
+                    input "holidayVar", "enum", options: booleanVars, title: "Holiday lights showing (boolean)", width: 6
+                    input "illuminationTriggeredVar", "enum", options: booleanVars, title: "Everyday lighting triggered (boolean)", width: 6
+                }
+            }
+        }
+        section(title: "<b>Logging</b>") {
+            input "debugSpew", "bool", title: "Debug logging", defaultValue: false, submitOnChange: true
+        }
+    }
+}
+
+private void timeRow(String prefix, String which, String label) {
+    def key = "${prefix}${which}Time";
+    input key, "enum", title: label, options: TIME_OPTIONS, submitOnChange: true, width: 6
+    if( settings[key] == CUSTOM ) {
+        input "${key}Custom", "time", title: "Time", width: 6, submitOnChange: true
+    }
+    else if( settings[key] ) {
+        input "${key}Offset", "number", title: "Offset in minutes (- for before)", range: "-240..240", width: 6
+    }
+}
+
+private void modesToggle(String prefix, String title) {
     def useModesKey = "${prefix}UseModes";
     def useModes = settings[useModesKey] != null ? settings[useModesKey] : (settings["${prefix}Modes"] as Boolean);
-    input useModesKey, "bool", title: "Also show during certain modes, any time of day",
-        defaultValue: useModes, submitOnChange: true
+    input useModesKey, "bool", title: title, defaultValue: useModes, submitOnChange: true
     if( useModes ) {
         input "${prefix}Modes", "enum", title: "Modes", options: location.getModes()*.toString(), multiple: true
     }
@@ -334,6 +308,383 @@ private selectStartStopTimes(prefix, description) {
         app.removeSetting("${prefix}Modes");
     }
 }
+
+// #endregion
+
+// #region Page text and status
+
+private String overviewHtml(Boolean installed, List holidays) {
+    def lights = lightDevices().size();
+    def active = holidays.find{ it.active };
+    def next = holidays.find{ !it.active };
+    def tone, icon, title, summary;
+    if( !lights ) {
+        (tone, icon, title, summary) = ["warn", "fa-solid fa-exclamation-triangle", "Setup required", "Pick your RGB lights below to begin"];
+    }
+    else if( !installed || !holidays ) {
+        (tone, icon, title, summary) = ["warn", "fa-solid fa-exclamation-triangle", "Add a holiday",
+            installed ? "Add one below, or add a whole list from Holiday schedule" : "Tap Done once, then add holidays"];
+    }
+    else if( !settings["holidayStartTime"] || !settings["holidayStopTime"] ) {
+        (tone, icon, title, summary) = ["warn", "fa-solid fa-exclamation-triangle", "Set the holiday schedule",
+            "Pick when holiday lights show in Holiday schedule"];
+    }
+    else if( appIsSuspended() ) {
+        (tone, icon, title, summary) = ["warn", "pi pi-pause-circle", "Paused", "The pause switch or variable is on, so the lights aren't changed"];
+    }
+    else if( active ) {
+        def showing = state.lightsActive && duringHolidayPeriod() && holidayGateOpen() && state.currentHoliday == active.id;
+        def why = !duringHolidayPeriod() ? "Shows ${holidayScheduleTimes() ?: "during the holiday schedule"}" : (!holidayGateOpen() ? "Waiting for the holiday switch" : "Starting");
+        (tone, icon, title, summary) = ["success", showing ? "pi pi-check-circle" : "pi pi-calendar",
+            showing ? "Showing ${active.name}" : "${active.name} today",
+            (showing ? "Through ${active.end}" : why) + " &middot; ${countText(lights, 'light')}"];
+    }
+    else {
+        (tone, icon, title, summary) = ["success", "pi pi-check-circle", "Ready",
+            "${countText(holidays.size(), 'holiday')} &middot; ${countText(lights, 'light')}" + (next ? " &middot; Next: ${next.name}, ${next.start}" : "")];
+    }
+    def iconColor = tone == "warn" ? "hub-text-warning" : "hub-text-success";
+    return """
+<div class='hlp-summary flex align-items-center justify-content-between gap-3 p-message p-message-${tone} hlp-message border-round p-3'>
+  <div class='flex align-items-center gap-3 min-w-0'>
+    <div class='flex-shrink-0'><i class='${icon} ${iconColor} text-xl' aria-hidden='true'></i></div>
+    <div class='min-w-0'>
+      <div class='hlp-heading font-semibold'>${title}</div>
+      <div class='text-color-secondary mt-1' style='font-size:14px;'>${summary}</div>
+    </div>
+  </div>
+  <a href='/logs?tab=past&amp;appId=${app.id}' target='_blank' class='hub-text-link font-semibold white-space-nowrap no-underline'>
+    View logs <i class='fa-regular fa-external-link'></i>
+  </a>
+</div>
+"""
+}
+
+private String timeText(String pre) {
+    def v = settings["${pre}Time"];
+    if( !v ) return null;
+    if( v == CUSTOM ) {
+        if( !settings["${pre}TimeCustom"] ) return null;
+        def f = new SimpleDateFormat("h:mm a");
+        f.setTimeZone(location.timeZone);
+        return f.format(timeToday(settings["${pre}TimeCustom"], location.timeZone));
+    }
+    def off = (settings["${pre}TimeOffset"] ?: 0) as Integer;
+    return TIME_OPTIONS[v] + (off ? " ${off > 0 ? "+" : ""}${off} min" : "");
+}
+
+private String holidayScheduleTimes() {
+    def a = timeText("holidayStart"), b = timeText("holidayStop");
+    return a && b ? "${a} to ${b}" : null;
+}
+
+private String holidayScheduleSummary() {
+    def times = holidayScheduleTimes();
+    def freq = FREQ_OPTIONS.find{ it.key.toString() == holidayFrequency() }?.value ?: "5 minutes";
+    return times ? "${times}, colors change every ${freq}" : "Set when holiday lights show";
+}
+
+private String illuminationSummary() {
+    def a = timeText("illuminationStart"), b = timeText("illuminationStop");
+    if( a && b ) return "${a} to ${b}" + ((motionTriggers || contactTriggers || lockTriggers) ? ", with activity" : "");
+    if( settings["illuminationModes"] || illuminationSwitch ) return "On by mode or switch";
+    return "Off. Optional lighting outside holidays";
+}
+
+private String advancedSummary() {
+    def parts = [];
+    if( restoreLights ) parts << "Restore on";
+    def gate = holidayGateDevice();
+    if( gate ) parts << "Holiday switch: ${gate.displayName}";
+    if( suspendSwitch || suspendVar ) parts << "Pause set";
+    return parts ? parts.join(", ") : "Restore lights, holiday switch, pause, variables";
+}
+
+private String countText(int count, String singular) {
+    "${count} ${singular}${count == 1 ? '' : 's'}"
+}
+
+private String hintHtml(String text) {
+    "<div class='text-color-secondary' style='font-size:14px;line-height:1.45;'>${text}</div>"
+}
+
+private String messageHtml(String tone, String icon, String text) {
+    "<div class='p-message p-message-${tone} hlp-message flex align-items-center gap-2 border-round'>" +
+        "<div class='flex-shrink-0'><i class='${icon} text-xl' aria-hidden='true'></i></div>" +
+        "<div class='min-w-0 flex-1'>${text}</div></div>"
+}
+
+private String supportLinkHtml(String url, String iconClass, String title, String subtitle) {
+    return """
+<a href='${url}' target='_blank' rel='noopener noreferrer'
+   class='flex align-items-center gap-3 border-1 surface-border border-round px-3 py-2 text-color no-underline'>
+  <i class='${iconClass} hub-text-link text-xl flex-shrink-0'></i>
+  <span class='min-w-0'>
+    <span class='block hub-text-link font-semibold'>${title}</span>
+    <span class='block text-color-secondary mt-1' style='font-size:14px;'>${subtitle}</span>
+  </span>
+</a>
+"""
+}
+
+private String tipsCardCss() {
+    """<style>
+  button.hrefElem[name^='_action_href_tips'] {
+    position: relative; background: var(--surface-card, #fff); border: 1px solid var(--surface-border, rgba(0,0,0,.12));
+    border-radius: 4px; box-shadow: none; color: var(--text-color, rgba(0,0,0,.87)); height: 56px;
+    font-family: inherit; font-size: 16px; font-weight: 500; line-height: 1.4; padding: 8px 28px 8px 46px;
+  }
+  button.hrefElem[name^='_action_href_tips'] > span:first-child { color: var(--hubitat-link-color, #1565c0); font-weight: 600; font-size: 16px !important; }
+  button.hrefElem[name^='_action_href_tips'] > span.state-incomplete-text { color: var(--text-color-secondary, rgba(0,0,0,.6)); font-size: 14px; font-weight: 500; line-height: 1.4; }
+  button.hrefElem[name^='_action_href_tips'] i.pi { position: absolute; left: 14px; top: 50%; transform: translateY(-50%); color: var(--hubitat-link-color, #1565c0); font-size: 20px; }
+  button.hrefElem[name^='_action_href_tips']::before { color: var(--hubitat-link-color, #1565c0); }
+  .hlp-support button.hrefElem[name^='_action_href_tips'] { height: 61.5px; padding-bottom: 13.5px; box-sizing: border-box; }
+  #formApp .form > div:has(> h3:empty):has(+ .hlp-overview) { display: none; }
+</style>"""
+}
+
+// #endregion
+
+// #region Tips
+
+def tipsPage(params = null) {
+    def topics = tipsTopics();
+    def topic = topics.find { it.id == params?.topic } ?: topics[0];
+    int i = topics.indexOf(topic);
+    def nextTopic = i + 1 < topics.size() ? topics[i + 1] : null;
+    dynamicPage(name: "tipsPage", title: "Tips & Troubleshooting") {
+        section(sectionClass: "app-ui-links hlp-tips-index app-ui-navigation") {
+            paragraph rawHtml: true, tipsStylesHtml() + scrollToTopHtml()
+            topics.groupBy { it.group }.each { group, entries ->
+                paragraph rawHtml: true, "<div class='hlp-heading font-semibold mt-2'>${group}</div>"
+                entries.each { entry ->
+                    String selected = entry.id == topic.id ? "app-ui-navigation-selected" : "";
+                    href name: "tip_${entry.id}",
+                        title: "<span class='${selected}'><i class='pi ${entry.icon} mr-3' aria-hidden='true'></i>${entry.label}</span>",
+                        description: "", page: "tipsPage", params: [topic: entry.id], width: 12, style: "margin:0 8px;"
+                }
+            }
+        }
+        section(sectionClass: "app-ui-links hlp-tips-article") {
+            paragraph rawHtml: true, """
+<article class='hlp-tip-card'>
+  <div class='hlp-tip-card-header flex align-items-center gap-3'>
+    <i class='pi ${topic.icon} hub-text-link text-xl' aria-hidden='true'></i>
+    <h4 class='hlp-heading font-semibold m-0'>${topic.title}</h4>
+  </div>
+  <div class='hlp-tip-copy'>${topic.body}</div>
+</article>"""
+            if( nextTopic ) {
+                href name: "nextTip", title: "<span class='hub-text-link'>${nextTopic.label}</span>",
+                    description: "Next topic", page: "tipsPage", params: [topic: nextTopic.id], width: 12, style: "margin:8px;"
+            }
+        }
+    }
+}
+
+// Picking a topic reloads the page at the old scroll spot; script tags don't run in the newer UI, so a failing image resets it.
+private String scrollToTopHtml() {
+    "<img src='data:,' alt='' style='display:none' onerror=\"var f=function(){window.scrollTo(0,0);" +
+        "document.querySelectorAll('*').forEach(function(e){if(e.scrollTop>0)e.scrollTop=0})};" +
+        "f();setTimeout(f,60);setTimeout(f,300)\">"
+}
+
+private String tipsStylesHtml() {
+    pageCss() + """<style>
+  .hlp-tips-index { float: left; width: calc(27% - 8px); box-sizing: border-box; }
+  .hlp-tips-article { float: right; width: 73%; border-left: 1px solid var(--surface-border, rgba(0,0,0,.12)); padding-left: 8px; box-sizing: border-box; }
+  .hlp-tips-index > .mdl-grid, .hlp-tips-article > .mdl-grid { padding: 4px 0 !important; }
+  .hlp-tips-index .mdl-cell:has(> style) { display: none; }
+  .hlp-tip-card { border: 1px solid var(--surface-border, rgba(0,0,0,.12)); border-radius: 4px; overflow: hidden; }
+  .hlp-tip-card-header { padding: 16px; background: var(--surface-ground, #fafafa); border-bottom: 1px solid var(--surface-border, rgba(0,0,0,.12)); }
+  .hlp-tip-copy { padding: 16px; line-height: 1.55; overflow-wrap: anywhere; }
+  .hlp-tip-copy p { margin: 0 0 16px; }
+  .hlp-tip-copy p:last-child, .hlp-tip-copy ul:last-child { margin-bottom: 0; }
+  .hlp-tip-copy ul { margin: 0 0 16px; padding-left: 20px; }
+  .hlp-tips-article button.hrefElem { background: var(--surface-card, #fff); box-shadow: none; border: 1px solid var(--surface-border, rgba(0,0,0,.12)); border-radius: 4px; font-family: inherit; }
+  .hlp-tips-article button.hrefElem::before { color: var(--hubitat-link-color, #1565c0); }
+  .form:has(> .hlp-tips-index) + fieldset, #formApp:has(.hlp-tips-index) #fieldsetAppButtons { clear: both; }
+  @media (max-width: 1000px) { .hlp-tips-index, .hlp-tips-article { float: none; width: 100%; padding: 0; border-left: 0; } }
+</style>"""
+}
+
+private List tipsTopics() {
+    [
+        [id: "how", label: "How it works", title: "How Holiday Lighting Plus works", group: "Getting started", icon: "pi-info-circle", body:
+            "<p>This app holds your <b>lights</b>, the <b>holiday schedule</b> (what times holiday lights show) and the options. " +
+            "Each <b>holiday</b> is its own app listed under it, with its dates and colors.</p>" +
+            "<p>On a holiday's dates, during the holiday schedule, its colors show on your lights. Outside holidays, the optional " +
+            "<b>Everyday lighting</b> takes over, or the lights turn off (or go back to how they were, with Restore on).</p>" +
+            "<p>If two holidays overlap, the <b>shorter one wins</b>, so a Christmas Day holiday beats a Christmas season that runs all December.</p>"],
+        [id: "setup", label: "First setup", title: "Getting set up", group: "Getting started", icon: "pi-list", body:
+            "<ul><li>Pick your <b>RGB lights</b> on the main page and tap <b>Done</b> once.</li>" +
+            "<li>Open <b>Holiday schedule</b> and set when holiday lights show, for example Sunset to 11:00 PM.</li>" +
+            "<li>Tap <b>Add a holiday</b>, or add a whole list (United States, Christian, Jewish) from Holiday schedule.</li>" +
+            "<li>In a holiday, use <b>Test</b> to see its colors on the lights for 60 seconds.</li></ul>"],
+        [id: "schedule", label: "Holiday schedule", title: "When holiday lights show", group: "Holidays", icon: "pi-clock", body:
+            "<p>The schedule applies to every holiday. Use sunrise or sunset with an offset (for example Sunset -15 minutes), or a set time.</p>" +
+            "<p>A schedule that runs past midnight (Sunset to 1:00 AM) keeps going into the next morning on the holiday's last night.</p>" +
+            "<p><b>Modes:</b> turn on <b>Also show during certain modes</b> to show holiday lights in those modes at any time of day, even outside the times.</p>"],
+        [id: "dates", label: "Holiday dates", title: "Setting a holiday's dates", group: "Holidays", icon: "pi-calendar", body:
+            "<ul><li><b>Fixed date:</b> the same date every year, like December 25.</li>" +
+            "<li><b>Weekday of a month:</b> like the 4th Thursday of November, or the last Monday of May.</li>" +
+            "<li><b>Special:</b> Easter, Passover or Rosh Hashanah, worked out each year.</li></ul>" +
+            "<p><b>Shift by days</b> moves the date, for example 1 day after Thanksgiving. <b>Date range</b> covers several days, like a whole season.</p>" +
+            "<p>A single-day holiday also shows the <b>day before</b> by default, made for evening displays (Christmas Eve and Christmas night). " +
+            "Turn that off in the holiday for a morning or daytime show.</p>"],
+        [id: "colors", label: "Colors", title: "Colors and patterns", group: "Holidays", icon: "pi-palette", body:
+            "<ul><li><b>Static:</b> colors are set once and stay.</li>" +
+            "<li><b>Random:</b> colors are shuffled across the lights every few minutes (set in Holiday schedule), avoiding repeats.</li>" +
+            "<li><b>Sequential:</b> colors step through in order.</li></ul>" +
+            "<p><b>Different colors on different lights</b> spreads the colors across your lights. Turn it off to show one color on all lights at a time. " +
+            "<b>One at a time</b> changes the lights spread out over the interval instead of all at once.</p>" +
+            "<p>Pick a color with the swatch or a preset. The color is saved when you tap Done.</p>"],
+        [id: "switch", label: "Holiday switch", title: "Start holiday lights from a switch", group: "Options", icon: "pi-power-off", body:
+            "<p>In Advanced, a <b>holiday switch</b> must be on for holiday lights to show. Pick any switch, or let the app create a virtual switch for Rule Machine.</p>" +
+            "<p><b>Example:</b> Christmas Day (day before off), holiday schedule 8:00 to 10:00 AM, holiday switch = Breakfast Light. " +
+            "Turning on Breakfast Light at 8:30 on Christmas Day starts the show. Turning it off ends it. At 10:00 it ends even if the switch is still on. " +
+            "On other days the switch does nothing here.</p><p>The app never turns the holiday switch off itself.</p>"],
+        [id: "restore", label: "Restore lights", title: "Putting lights back afterward", group: "Options", icon: "pi-replay", body:
+            "<p>With <b>Restore lights</b> on, each light's on/off, level and color (or color temperature) is saved right before the app first changes it. " +
+            "When holiday and everyday lighting are done, the lights go back to that.</p>" +
+            "<p>It also works for Test and for motion-triggered everyday lighting. With it off, the lights just turn off at the end.</p>"],
+        [id: "everyday", label: "Everyday lighting", title: "Lighting outside holidays", group: "Options", icon: "pi-sun", body:
+            "<p>Optional white or color lighting on its own schedule. It can be on for the whole schedule, or only with motion, an open contact or an unlocked lock, " +
+            "staying on for the minutes you set after activity stops.</p>" +
+            "<p>When both schedules overlap, holiday colors win, unless there's activity.</p>"],
+        [id: "trouble", label: "Lights didn't change", title: "When the lights don't change", group: "Troubleshooting", icon: "pi-question-circle", body:
+            "<ul><li>Check the status at the top of the main page. It says what's missing or what it's waiting for.</li>" +
+            "<li>Make sure the holiday's dates include today (its page shows them) and it's inside the holiday schedule.</li>" +
+            "<li>If you use a holiday switch, it must be on. If you use a pause switch or variable, it must not be pausing.</li>" +
+            "<li>Use <b>Test</b> in the holiday. If Test works, the lights are fine and it's the dates or schedule.</li>" +
+            "<li>Turn on <b>Debug logging</b> in Advanced and check <b>View logs</b>.</li></ul>"]
+    ]
+}
+
+// #endregion
+
+// #region Shared look (same in both apps)
+
+private String pageCss() {
+    """<style>
+  #formApp .hrefElem > .state-incomplete-text, #formApp .hrefElem > .state-complete-text { font-size: 14px !important; }
+  .hlp-heading { font-size: 16px; }
+  .p-message.hlp-message { padding: 0.75rem !important; margin: 0; border: 0 !important; }
+  .hlp-message .text-color-secondary, .hlp-message .hub-text-link, .hlp-message .hub-text-warning,
+  .hlp-message .hub-text-success, .hlp-message .hub-text-danger { color: inherit !important; }
+  .hlp-summary { overflow-wrap: anywhere; }
+  .hlp-swatch-input { width: 100%; height: 42px; border: 1px solid var(--surface-border, rgba(0,0,0,.12)); border-radius: 4px; padding: 2px; background: transparent; cursor: pointer; }
+  @media (max-width: 37.5rem) { .hlp-summary { flex-direction: column; align-items: flex-start !important; } }
+  :root:not(:has([data-hubitat-app-ui-semantics="1"])) #formApp .hub-text-link { color: var(--hubitat-link-color, #1565c0) !important; }
+  :root:not(:has([data-hubitat-app-ui-semantics="1"])) #formApp .hub-text-success { color: var(--hubitat-success-color, #356700) !important; }
+  :root:not(:has([data-hubitat-app-ui-semantics="1"])) #formApp .hub-text-warning { color: var(--hubitat-warning-color, #8a5a00) !important; }
+  :root:not(:has([data-hubitat-app-ui-semantics="1"])) #formApp .hub-text-danger { color: var(--hubitat-validation-color, #b71c1c) !important; }
+  :root:not(:has([data-hubitat-app-ui-semantics="1"])) #formApp .app-ui-links .hrefElem { color: var(--hubitat-link-color, #1565c0) !important; }
+  :root:not(:has([data-hubitat-app-ui-semantics="1"])) #formApp .app-ui-links .hrefElem > .state-incomplete-text,
+  :root:not(:has([data-hubitat-app-ui-semantics="1"])) #formApp .app-ui-links .hrefElem > .state-complete-text { color: var(--text-color-secondary, #616161); }
+  :root:not(:has([data-hubitat-app-ui-semantics="1"])) #formApp button.mdl-button.app-ui-button { background: var(--hubitat-control-background, rgba(158,158,158,.2)); color: var(--hubitat-control-text, #363636); border: 1px solid transparent; border-radius: 4px; box-shadow: 0 2px 2px rgba(0,0,0,.14); }
+  :root:not(:has([data-hubitat-app-ui-semantics="1"])) #formApp button.mdl-button.app-ui-button-primary { background: var(--hubitat-brand-background, #81bc00); color: var(--hubitat-on-brand, #fff); }
+  :root:not(:has([data-hubitat-app-ui-semantics="1"])) #formApp button.mdl-button.app-ui-button-secondary { background: var(--surface-card, #fff); color: var(--hubitat-link-color, #1565c0); border-color: var(--hubitat-control-border, #b0bec5); box-shadow: none; }
+  :root:not(:has([data-hubitat-app-ui-semantics="1"])) #formApp button.mdl-button.app-ui-button-danger { background: var(--hubitat-danger-background, #d32f2f); color: var(--hubitat-on-danger, #fff); }
+  :root:not(:has([data-hubitat-app-ui-semantics="1"])) #formApp .app-ui-navigation .hrefElem { background: transparent; color: var(--hubitat-link-color, #1565c0) !important; border: 0; border-left: 3px solid transparent; border-radius: 0; box-shadow: none; padding: 12px; font-family: inherit; font-size: 16px; }
+  :root:not(:has([data-hubitat-app-ui-semantics="1"])) #formApp .app-ui-navigation .hrefElem::before { display: none; }
+  :root:not(:has([data-hubitat-app-ui-semantics="1"])) #formApp .app-ui-navigation .hrefElem:has(.app-ui-navigation-selected) { background: var(--hubitat-selection-background, #eaf2fc); border-left-color: var(--hubitat-link-color, #1565c0); font-weight: 600; }
+</style>"""
+}
+
+private String maybeBold(String text, Boolean bold) {
+    bold ? "<b>${text}</b>" : text
+}
+
+// Swatch (browser color picker), preset list and the color setting itself. The swatch writes into the
+// setting with an inline handler, since script tags don't run in the newer UI; presets work without it.
+private drawPicker(String key) {
+    def presetKey = "${key}Preset";
+    def preset = settings[presetKey];
+    if( preset ) {
+        if( COLORS[preset] ) app.updateSetting(key, COLORS[preset].toString());
+        app.removeSetting(presetKey);
+    }
+    def map = (preset && COLORS[preset]) ? COLORS[preset] : colorMapFor(settings[key]);
+    paragraph rawHtml: true, colorInputHtml(key, map ? HSVtoRGB(map) : "#ffffff"), width: 2
+    input presetKey, "enum", title: "Preset", options: COLORS.keySet().findAll{ COLORS[it] }.toList(),
+        submitOnChange: true, width: 4
+    input key, "COLOR_MAP", title: "Color (hue, saturation, level)", required: true,
+        defaultValue: COLORS["White"], submitOnChange: true, width: 6
+}
+
+private String colorInputHtml(String key, String hex) {
+    def js = "var h=this.value,r=parseInt(h.substr(1,2),16)/255,g=parseInt(h.substr(3,2),16)/255,b=parseInt(h.substr(5,2),16)/255," +
+        "mx=Math.max(r,g,b),mn=Math.min(r,g,b),d=mx-mn,hu=0;" +
+        "if(d){hu=mx==r?(g-b)/d+(g<b?6:0):mx==g?(b-r)/d+2:(r-g)/d+4;hu/=6;}" +
+        "var v='[hue:'+Math.round(hu*100)+', saturation:'+Math.round(mx?d/mx*100:0)+', level:'+Math.round(mx*100)+']';" +
+        "var n='settings[" + key + "]';" +
+        "var el=document.getElementById(n)||document.querySelector('[name=\"'+n+'\"]');" +
+        "if(el){el.value=v;el.dispatchEvent(new Event('input',{bubbles:true}));el.dispatchEvent(new Event('change',{bubbles:true}));}";
+    return "<div class='text-color-secondary mb-1' style='font-size:14px;'>Pick</div>" +
+        "<input type='color' class='hlp-swatch-input' value='${hex}' onchange=\"${escAttr(js)}\">";
+}
+
+private String escAttr(String s) {
+    s.replace("&", "&amp;").replace("\"", "&quot;").replace("<", "&lt;").replace(">", "&gt;")
+}
+
+private String HSVtoRGB(Map hsv) {
+    float s = (hsv?.saturation ?: 0) / 100, v = (hsv?.level ?: 0) / 100, h = (hsv?.hue ?: 0) / 100;
+    float r, g, b;
+    int i = (int) Math.floor(h * 6);
+    float f = h * 6 - i, p = v * (1 - s), q = v * (1 - f * s), t = v * (1 - (1 - f) * s);
+    switch( i % 6 ) {
+        case 0: r = v; g = t; b = p; break;
+        case 1: r = q; g = v; b = p; break;
+        case 2: r = p; g = v; b = t; break;
+        case 3: r = p; g = q; b = v; break;
+        case 4: r = t; g = p; b = v; break;
+        default: r = v; g = p; b = q;
+    }
+    return "#" + [r, g, b].collect{ String.format("%02x", (int) Math.round(it * 255)) }.join();
+}
+
+// Color settings hold Groovy map text like "[hue:82, saturation:100, level:100]".
+private Map colorMapFor(value) {
+    if( value instanceof Map ) return value;
+    if( !value ) return null;
+    try {
+        return parseJson(value.toString().trim()
+            .replaceAll(/(\w+)\s*:/, '"$1":')
+            .replaceFirst(/^\[/, '{')
+            .replaceFirst(/\]$/, '}'));
+    }
+    catch( Exception ex ) {
+        warn("Ignoring invalid color ${value.inspect()}; re-select it to fix");
+        return null;
+    }
+}
+
+@Field static final Map COLORS = [
+    "White": [hue: 0, saturation: 0, level: 100],
+    "Warm White": [hue: 8, saturation: 35, level: 100],
+    "Red": [hue: 0, saturation: 100, level: 100],
+    "Brick Red": [hue: 4, saturation: 100, level: 100],
+    "Safety Orange": [hue: 7, saturation: 100, level: 100],
+    "Orange": [hue: 10, saturation: 100, level: 100],
+    "Amber": [hue: 13, saturation: 100, level: 100],
+    "Yellow": [hue: 16, saturation: 100, level: 100],
+    "Pastel Green": [hue: 23, saturation: 56, level: 100],
+    "Green": [hue: 33, saturation: 100, level: 100],
+    "Turquoise": [hue: 47, saturation: 100, level: 100],
+    "Aqua": [hue: 50, saturation: 100, level: 100],
+    "Sky Blue": [hue: 53, saturation: 91, level: 100],
+    "Navy Blue": [hue: 61, saturation: 100, level: 100],
+    "Blue": [hue: 65, saturation: 100, level: 100],
+    "Indigo": [hue: 73, saturation: 100, level: 100],
+    "Purple": [hue: 77, saturation: 100, level: 100],
+    "Magenta": [hue: 82, saturation: 100, level: 100],
+    "Pink": [hue: 90.78, saturation: 67.84, level: 100],
+    "Raspberry": [hue: 94, saturation: 100, level: 100]
+];
+
+// #endregion
 
 void updated() {
 	initialize();
@@ -358,6 +709,8 @@ void initialize() {
     state.nextDeviceIndex = state.nextDeviceIndex ?: 0;
     state.deviceIndices = state.deviceIndices ?: [];
     migrateLightSlots();
+    if( app.label != APP_NAME ) app.updateLabel(APP_NAME);
+    if( settings["thisName"] != null ) app.removeSetting("thisName");
     ["holidayIndices", "nextHolidayIndex", "colorIndices", "nextColorIndices", "imported", "editingHolidayIndex", "appType"].each{ state.remove(it) };
 
     updateSettings();
@@ -828,25 +1181,6 @@ private holidayChild(id) {
     return id == null ? null : getChildApps()?.find{ it.id == id };
 }
 
-private String holidayScheduleSummary() {
-    def t = { pre ->
-        def v = settings["${pre}Time"];
-        if( !v ) return null;
-        if( v == CUSTOM ) {
-            def d = settings["${pre}TimeCustom"] ? timeToday(settings["${pre}TimeCustom"]) : null;
-            if( !d ) return "a set time";
-            def f = new SimpleDateFormat("h:mm a");
-            f.setTimeZone(location.timeZone);
-            return f.format(d);
-        }
-        def off = (settings["${pre}TimeOffset"] ?: 0) as Integer;
-        return TIME_OPTIONS[v] + (off ? " ${off > 0 ? "+" : ""}${off} min" : "");
-    };
-    def a = t("holidayStart"), b = t("holidayStop");
-    def text = a && b ? "${a} to ${b}" : "Set the times holiday lights show";
-    return text + ", colors change every ${FREQ_OPTIONS.find{ it.key.toString() == holidayFrequency() }?.value ?: "5 minutes"}";
-}
-
 private lightsOff() {
     unscheduleLightUpdate();
     if( state.lightsActive ) {
@@ -1189,6 +1523,11 @@ private Map GetDefaultHolidays() {
 
 // #region Light selection, restore and holiday switch
 
+@Field static final String APP_VERSION = "1.0.2";
+@Field static final String APP_NAME = "Holiday Lighting Plus";
+@Field static final String CHILD_NAME = "Holiday Lighting Plus - Holiday";
+@Field static final String DOCS_URL = "https://github.com/jdthomas24/Hubitat-Apps-Drivers/tree/main/Holiday%20Lighting%20Plus";
+@Field static final String PAYPAL_URL = "https://www.paypal.com/paypalme/jdthomas24?locale.x=en_US&country.x=US";
 @Field static final String GATE_NONE = "none";
 @Field static final String DEFAULT_FREQ = "5";
 
@@ -1303,69 +1642,9 @@ private void ensureGateDevice() {
 }
 
 // Accepts a color setting's value (Map or "[hue:.., saturation:.., level:..]" string).
-private Map colorMapFor(value) {
-    if( value instanceof Map ) return value;
-    if( !value ) return null;
-    try {
-        return parseJson(value.toString().trim()
-            .replaceAll(/(\w+)\s*:/, '"$1":')
-            .replaceFirst(/^\[/, '{')
-            .replaceFirst(/\]$/, '}'));
-    }
-    catch( Exception ex ) {
-        warn("Ignoring invalid color ${value.inspect()}; re-select it to fix");
-        return null;
-    }
-}
-
 // #endregion
 
 // #region Shared color tools (from color-tools library)
-private String maybeBold(String text, Boolean bold) {
-    if (bold) {
-        return "<b>${text}</b>"
-    } else {
-        return text
-    }
-}
-
-private drawPicker(inputKey) {
-    def inputId = "settings[${inputKey}]";
-    def colorOptions = COLORS.
-        collect{ "<option value=\"${it.value}\">${it.key}</option>" }.
-        join("\n");
-
-    // First, the actual ColorMap input for a literal selection
-    // Everything else transfers its value here.
-    input inputKey, "COLOR_MAP", title: "", required: true, defaultValue: COLORS["White"]
-
-    // Next, inject a color picker (and its scripts) to help with setting
-    // the map:
-    def pickerId = "colorPicker-${inputKey}"
-    paragraph "<input type=\"color\" id=\"${pickerId}\" style=\"width: 95%;\" onChange=\"" +
-        "let mapElement = document.getElementById('${inputId}');" +
-        "mapElement.value = '';" +
-        "hlSyncColors('${pickerId}', '${inputId}');" +
-        "\">" +
-        "<script type=\"text/javascript\">" +
-        "hlOnReady(function() {" +
-        "hlSyncColors(\"${pickerId}\", \"${inputId}\");" +
-        "document.getElementById(\"${inputId}\").addEventListener(\"change\", function () {" +
-        "        hlSyncColors(\"${pickerId}\", \"${inputId}\");" +
-        "    });" +
-        "})" +
-        "</script>", width: 5
-
-    // Then the preset options
-    paragraph "<select onChange=\"" +
-                "let mapElement = document.getElementById('${inputId}');" +
-        "mapElement.value = this.value;" +
-        "hlSyncColors('${pickerId}', '${inputId}');\">" +
-        "${colorOptions}" +
-        "</select>",width: 4
-}
-
-
 private scheduleHandler(handlerName, frequency, recurring = true) {
     unschedule(handlerName);
     unschedule("runHandler");
@@ -1491,29 +1770,6 @@ private generateDelays(Boolean stagger, count) {
     180: "3 hours"
 ];
 
-@Field static final Map COLORS = [
-    "Choose a Preset": "",
-    "White": [hue: 0, saturation: 0, level: 100],
-    "Magenta": [hue: 82, saturation: 100, level: 100],
-    "Pink": [hue: 90.78, saturation: 67.84, level: 100],
-    "Raspberry": [hue: 94, saturation: 100, level: 100],
-    "Red": [hue: 0, saturation: 100, level: 100],
-    "Brick Red": [hue: 4, saturation: 100, level: 100],
-    "Safety Orange": [hue: 7, saturation: 100, level: 100],
-    "Orange": [hue: 10, saturation: 100, level: 100],
-    "Amber": [hue: 13, saturation: 100, level: 100],
-    "Yellow": [hue: 16, saturation: 100, level: 100],
-    "Pastel Green": [hue: 23, saturation: 56, level: 100],
-    "Green": [hue: 33, saturation: 100, level: 100],
-    "Turquoise": [hue: 47, saturation: 100, level: 100],
-    "Aqua": [hue: 50, saturation: 100, level: 100],
-    "Sky Blue": [hue: 53, saturation: 91, level: 100],
-    "Navy Blue": [hue: 61, saturation: 100, level: 100],
-    "Blue": [hue: 65, saturation: 100, level: 100],
-    "Indigo": [hue: 73, saturation: 100, level: 100],
-    "Purple": [hue: 77, saturation: 100, level: 100]
-];
-
 // Standardized strings
 @Field static final String STATIC = "static";
 @Field static final String RANDOM = "random";
@@ -1552,85 +1808,8 @@ private hydrateDevice(deviceID) {
 }
 
 // Color settings hold Groovy map text like "[hue:82, saturation:100, level:100]".
-@Field static final String TRASH = "&#128465;"
-
 // Color picker helpers, injected inline so no File Manager file is needed.
-@Field static final String PICKER_JS = '''<script type="text/javascript">
-function hlOnReady(fn) {
-    if (window.jQuery) { jQuery(fn); }
-    else if (document.readyState === "loading") { document.addEventListener("DOMContentLoaded", fn); }
-    else { fn(); }
-}
-function hlSyncColors(pickerId, inputId) {
-    var colorMap = document.getElementById(inputId);
-    var picker = document.getElementById(pickerId);
-    if (!colorMap || !picker) return;
-    var colorStr = colorMap.value;
-    if (colorStr) {
-        try {
-            var c = JSON.parse("{" + colorStr.replace(/(\\w+):/g, '"$1":').slice(1, -1) + "}");
-            if (!isNaN(c.hue) && !isNaN(c.saturation) && !isNaN(c.level)) {
-                var rgb = hlHSVtoRGB(c.hue / 100, c.saturation / 100, c.level / 100);
-                picker.value = "#" + ((1 << 24) + (rgb.r << 16) + (rgb.g << 8) + rgb.b).toString(16).slice(1);
-                return;
-            }
-        } catch (e) { }
-    }
-    var hex = picker.value;
-    var hsv = hlRGBtoHSV(parseInt(hex.substring(1, 3), 16), parseInt(hex.substring(3, 5), 16), parseInt(hex.substring(5, 7), 16));
-    colorMap.value = "[hue:" + hsv.h * 100 + ", saturation:" + hsv.s * 100 + ", level:" + hsv.v * 100 + "]";
-}
-function hlHSVtoRGB(h, s, v) {
-    var r, g, b, i = Math.floor(h * 6), f = h * 6 - i, p = v * (1 - s), q = v * (1 - f * s), t = v * (1 - (1 - f) * s);
-    switch (i % 6) {
-        case 0: r = v; g = t; b = p; break;
-        case 1: r = q; g = v; b = p; break;
-        case 2: r = p; g = v; b = t; break;
-        case 3: r = p; g = q; b = v; break;
-        case 4: r = t; g = p; b = v; break;
-        default: r = v; g = p; b = q;
-    }
-    return { r: Math.round(r * 255), g: Math.round(g * 255), b: Math.round(b * 255) };
-}
-function hlRGBtoHSV(r, g, b) {
-    var max = Math.max(r, g, b), min = Math.min(r, g, b), d = max - min, h;
-    var s = max === 0 ? 0 : d / max, v = max / 255;
-    switch (max) {
-        case min: h = 0; break;
-        case r: h = ((g - b) + d * (g < b ? 6 : 0)) / (6 * d); break;
-        case g: h = ((b - r) + d * 2) / (6 * d); break;
-        default: h = ((r - g) + d * 4) / (6 * d);
-    }
-    return { h: h, s: s, v: v };
-}
-</script>'''
-
 // #endregion
 
 // #region Utility Methods
-private HSVtoRGB(Map hsv) {
-    float r, g, b, i, f, p, q, t;
-    float s = ( hsv?.saturation ?: 0 ) / 100;
-    float v = ( hsv?.level ?: 0 ) / 100;
-    float h = ( hsv?.hue ?: 0 ) / 100;
-    i = Math.floor(h * 6);
-    f = h * 6 - i;
-    p = v * (1 - s);
-    q = v * (1 - f * s);
-    t = v * (1 - (1 - f) * s);
-    switch (i % 6) {
-        case 0: r = v; g = t; b = p; break;
-        case 1: r = q; g = v; b = p; break;
-        case 2: r = p; g = v; b = t; break;
-        case 3: r = p; g = q; b = v; break;
-        case 4: r = t; g = p; b = v; break;
-        case 5: r = v; g = p; b = q; break;
-    }
-    return "#" +
-        [ r, g, b ].collect{
-            def num = (int) Math.round(it * 255);
-            String.format("%02x", num)
-        }.join();
-}
-
 // #endregion

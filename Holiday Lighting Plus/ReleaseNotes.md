@@ -1,3 +1,26 @@
+**Release: Holiday Lighting Plus v1.0.2**
+Cleaner setup pages, a status card, Tips & Troubleshooting, and a color picker that works in the newer hub UI.
+
+**Problem:**
+- The main page asked for a name, mixed setup and options, and didn't say whether anything was showing.
+- The Advanced page was a long list of plain settings with no grouping or explanations.
+- There was no help page or support link like the other integrations have.
+- The color picker relied on page scripts, which the newer hub UI doesn't run, so picking a color could do nothing.
+
+**The Fix:**
+- **Status card** at the top of the main page: what's showing now, the next holiday, or what's still missing (lights, holidays, schedule), plus **View logs**.
+- **Lights** and **Also turn on during holidays** are on the main page. The app names itself, so there's no name to set.
+- **Holiday schedule** shows its times in the main page summary. Start and stop each sit on one row with their time or offset.
+- **Everyday lighting** and **Advanced** are grouped into short sections with one-line hints: Restore lights, Holiday switch, Pause, Hub variables, Logging.
+- New **Tips & Troubleshooting** page (how it works, setup, dates, colors, holiday switch, restore, what to check), a **Setup guide** link and **Buy Me a Coffee**.
+- Each holiday color has a swatch, a **Preset** list and the color value. Presets work without any page scripts.
+- Holiday pages show the next dates at the top, with Add color, Remove and Test buttons.
+
+**Action needed:**
+- Update through HPM. Settings and holidays carry over. Open each holiday and tap Done once if a color looks off.
+
+---
+
 **Release: Holiday Lighting Plus v1.0.1**
 Holidays are now their own apps nested under Holiday Lighting Plus, and setup is cleaner.
 
