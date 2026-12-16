@@ -1,9 +1,9 @@
 {
     "packageName": "Holiday Lighting Plus",
-    "releaseNotes": "v1.0.0: First release. Based on Mike Bishop's Holiday Lighting with the color tools and color picker built in, so nothing else needs to be installed. Pick all RGB lights in one list. Optional restore puts each light back the way it was when holiday or illumination lighting ends. Optional holiday switch (pick one or let the app create one for rules) must be on for holiday lights to show during the holiday schedule.",
+    "releaseNotes": "v1.0.1: Each holiday is now its own app nested under Holiday Lighting Plus. Add holidays from the main page or import the built-in lists. Lights, the holiday schedule and options are set once in the parent. Single-day holidays can now skip the day before. Cleaner setup pages: the color change setting has a 5 minute default so it no longer blocks other changes, normal size text, shorter help, and modes tucked behind a switch. Set up your holidays again after updating. v1.0.0: First release. Based on Mike Bishop's Holiday Lighting with the color tools built in, one light list, light restore and an optional holiday switch.",
     "documentationLink": "https://github.com/jdthomas24/Hubitat-Apps-Drivers/tree/main/Holiday%20Lighting%20Plus",
     "author": "jdthomas24",
-    "version": "1.0.0",
+    "version": "1.0.1",
     "minimumHEVersion": "2.3.0",
     "dateReleased": "2026-12-16",
     "category": "Lighting",
@@ -16,7 +16,16 @@
             "location": "https://raw.githubusercontent.com/jdthomas24/Hubitat-Apps-Drivers/main/Holiday%20Lighting%20Plus/HolidayLightingPlus.groovy",
             "required": true,
             "oauth": false,
-            "description": "Themed holiday light shows on RGB lights, with light restore and an optional holiday switch."
+            "description": "Parent app: lights, holiday schedule, everyday lighting, restore and holiday switch. Holidays are added as child apps."
+        },
+        {
+            "id": "85d9425a-80ff-4cce-a5d3-78ece9c1756f",
+            "name": "Holiday Lighting Plus - Holiday",
+            "namespace": "jdthomas24",
+            "location": "https://raw.githubusercontent.com/jdthomas24/Hubitat-Apps-Drivers/main/Holiday%20Lighting%20Plus/HolidayLightingPlusHoliday.groovy",
+            "required": true,
+            "oauth": false,
+            "description": "Child app: one holiday's dates and colors."
         }
     ]
 }

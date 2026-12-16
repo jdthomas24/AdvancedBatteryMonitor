@@ -1,5 +1,5 @@
 /*
-    Holiday Lighting Plus  v1.0.0
+    Holiday Lighting Plus  v1.0.1
     Based on Holiday Lighting by Mike Bishop (https://github.com/MikeBishop/hubitat-holiday)
     Copyright (c) 2022 Mike Bishop. MIT License, see LICENSE in this folder.
     Changes copyright (c) 2026 jdthomas24, same license.
@@ -9,6 +9,7 @@
     - Pick all RGB lights in one list
     - Optional restore of each light's prior state when the app releases it
     - Optional holiday switch (existing or created) that must be on for holiday lights to show
+    - Each holiday is its own child app (Holiday Lighting Plus - Holiday)
 */
 import groovy.transform.Field
 import java.util.GregorianCalendar;
@@ -30,61 +31,43 @@ preferences {
     page(name: "mainPage")
     page(name: "deviceSelection")
     page(name: "holidayDefinitions")
-    page(name: "pageEditHoliday")
     page(name: "pageImport")
-    page(name: "pageColorSelect")
     page(name: "illuminationConfig")
     page(name: "advancedOptions")
 }
 
 Map mainPage() {
-    debug("Rendering mainPage");
-    dynamicPage(name: "mainPage", title: "Holiday Lighting", install: true, uninstall: true) {
+    dynamicPage(name: "mainPage", title: "Holiday Lighting Plus", install: true, uninstall: true) {
         initialize();
         section() {
-            paragraph "This app manages holiday lighting on RGB lights. " +
-            "It will turn on the lights during the time selected for the holiday. " +
-            "It can also turn on the lights at the time selected for " +
-            "non-holiday illumination. These time periods can overlap."
-        }
-        section() {
-            input "thisName", "text", title: "Name this instance", submitOnChange: true
-            if(thisName) app.updateLabel("$thisName")
-
-            def descr = "Choose which RGB/RGB bulbs to use"
+            input "thisName", "text", title: "Name", submitOnChange: true
+            if( thisName ) app.updateLabel("$thisName")
             def lightCount = lightDevices().size();
-            if(lightCount) {
-                descr = "${lightCount} devices selected"
-            }
-            href(
-                name: "deviceSelectionHref",
-                page: "deviceSelection",
-                title: "RGB Device Selection",
-                description: descr
-            )
-            href(
-                name: "illuminationConfigHref",
-                page: "illuminationConfig",
-                title: "Non-Holiday Illumination",
-                description: "When should lights be turned to white for normal illumination?"
-            )
-            href(
-                name: "holidaySelectionHref",
-                page: "holidayDefinitions",
-                title: "Holiday Displays",
-                description: "What colors on what special days?"
-            )
-            href(
-                name: "advancedHref",
-                page: "advancedOptions",
-                title: "Advanced Options",
-                description: "Integrate with other apps and devices"
-            )
-
-            input "debugSpew", "bool", title: "Log debug messages?",
-                submitOnChange: true, defaultValue: false;
+            href(name: "deviceSelectionHref", page: "deviceSelection", title: "Lights",
+                description: lightCount ? "${lightCount} light${lightCount == 1 ? "" : "s"}" : "Pick your RGB lights")
         }
-        debug("Finished with mainPage");
+        section("Holidays") {
+            if( app.getInstallationState() != "COMPLETE" ) {
+                paragraph "Tap <b>Done</b> once to save, then come back to add holidays."
+            }
+            else {
+                app(name: "holidayApps", appName: "Holiday Lighting Plus - Holiday", namespace: "jdthomas24",
+                    title: "Add a holiday", multiple: true)
+                def next = holidayList()[0];
+                if( next ) paragraph "${next.active ? "Showing now" : "Next up"}: <b>${next.name}</b> (${next.start} to ${next.end})"
+            }
+            href(name: "holidaySelectionHref", page: "holidayDefinitions", title: "Holiday schedule and options",
+                description: holidayScheduleSummary())
+        }
+        section("Everyday lighting") {
+            href(name: "illuminationConfigHref", page: "illuminationConfig", title: "Non-holiday lighting",
+                description: "Optional white or color lighting outside holidays")
+        }
+        section("Advanced") {
+            href(name: "advancedHref", page: "advancedOptions", title: "Advanced options",
+                description: "Restore lights, holiday switch, pause and hub variables")
+            input "debugSpew", "bool", title: "Debug logging", submitOnChange: true, defaultValue: false
+        }
     }
 }
 
@@ -135,14 +118,12 @@ Map advancedOptions() {
                 title: "When holiday or illumination lighting ends, put the lights back the way they were",
                 defaultValue: false, submitOnChange: true
             if( restoreLights ) {
-                paragraph "<small>The on/off state, level and color (or color temperature) of each light is saved " +
-                    "right before this app changes it, then put back when it's done. If this is off, the lights " +
-                    "just turn off.</small>"
+                paragraph "Each light's on/off, level and color are saved before the app changes it and put back afterward. " +
+                    "With this off, the lights just turn off."
             }
         }
         section("Holiday Switch") {
-            paragraph "<small>Optional. With a switch set, holiday lights only show while the switch is on " +
-                "<b>and</b> the day and time are inside the holiday schedule. Turning it off ends the display.</small>"
+            paragraph "Optional. Holiday lights only show while this switch is on <b>and</b> it's inside the holiday schedule."
             input "holidayGateType", "enum", title: "Holiday switch",
                 options: [(GATE_NONE): "None (show whenever the schedule allows)",
                           (GATE_EXISTING): "Use a switch I pick",
@@ -154,7 +135,7 @@ Map advancedOptions() {
             else if( holidayGateType == GATE_VIRTUAL ) {
                 def gate = getChildDevice(gateDni());
                 paragraph gate ? "Switch: <b>${gate.displayName}</b>. Use it in Rule Machine or any app." :
-                    "<small>A virtual switch is created when you tap Done.</small>"
+                    "The switch is created when you tap Done."
             }
         }
         section("Notify other apps of Holiday Lighting actions") {
@@ -174,303 +155,54 @@ Map advancedOptions() {
 }
 
 Map holidayDefinitions() {
-    debug("Rendering holidayDefinitions");
-    dynamicPage(name: "holidayDefinitions", title: "Configure Holiday Displays") {
-        sortHolidays()
-        if( !state.colorIndices ) {
-            debug("Creating colorIndices")
-            state.colorIndices = [:];
+    dynamicPage(name: "holidayDefinitions", title: "Holiday schedule and options") {
+        section("When holiday lights show") {
+            paragraph "Applies to every holiday. If two holidays overlap, the shorter one wins."
+            selectStartStopTimes("holiday", "Show holiday lights");
         }
-
-        section() {
-            paragraph "During the time selected for holiday lights, the colors " +
-            "selected for any current holiday will be shown. If multiple holidays " +
-            "overlap, the shortest holiday will be shown."
-
-            paragraph "Single-day holidays display the night before and night " +
-            "of the selected date. Multi-day holdays start " +
-            "and end as indicated."
+        section("Options") {
+            input "frequency", "enum", title: "Change colors every",
+                options: FREQ_OPTIONS, defaultValue: DEFAULT_FREQ, width: 6
+            input "switchesForHoliday", "capability.switch", multiple: true, width: 6,
+                title: "Also turn on these switches"
         }
-
-        section("Devices and Times") {
-            selectStartStopTimes("holiday", "Display holiday lights");
-
-            input "switchesForHoliday", "capability.switch", multiple: true,
-                title: "Other switches to turn on when holiday lights are active"
-
-            input "frequency", "enum", title: "Update Frequency",
-                options: FREQ_OPTIONS, required: true
-        }
-
-        debug("Colors are ${state.colorIndices.inspect()}")
-        state.holidayIndices?.each { int i ->
-            def title = "${settings["holiday${i}Name"]}"
-            section(hideable: true, hidden: true, title) {
-                // List colors here!
-                def colorDescription = "No colors yet. Add some!"
-                def colorsForThisHoliday = state.colorIndices["${i}"];
-                if( colorsForThisHoliday?.size() && colorsForThisHoliday.every {
-                    settings["holiday${i}Color${it}"] != null
-                } ) {
-                    colorDescription = colorsForThisHoliday.collect {
-                        def colorInRGB = "#000000";
-                        try {
-                            def colorMap = colorMapFor(settings["holiday${i}Color${it}"]);
-                            if( colorMap ) colorInRGB = HSVtoRGB(colorMap)
-                        }
-                        catch (Exception ex) {
-                            warn("Rehydration failed with ${ex}")
-                        }
-                        "<div style=\"background-color: ${colorInRGB}; padding: 10px; border: 1px solid black; display: inline-block\">&nbsp;</div>"
-                    }.join()
+        if( app.getInstallationState() == "COMPLETE" ) {
+            section("Add holidays from a list") {
+                input "importSelected", "enum", title: "Lists", options: GetDefaultHolidays().keySet(),
+                    multiple: true, submitOnChange: true, width: 6
+                if( importSelected ) {
+                    href(name: "importHref", page: "pageImport", title: "Add them", width: 6)
                 }
-
-                href(
-                    name: "selectColors${i}",
-                    page: "pageColorSelect",
-                    title: "Edit ${settings["holiday${i}Name"]} colors",
-                    description: colorDescription,
-                    params: [holidayIndex: i],
-                )
-                href(
-                    name: "editHoliday${i}",
-                    page: "pageEditHoliday",
-                    title: "Edit ${settings["holiday${i}Name"]} schedule",
-                    description: StringifyDate(i),
-                    params: [holidayIndex: i],
-                )
-                input "testHoliday${i}", "button", title: "Test Holiday", submitOnChange: true, width: 4
-                paragraph "", width: 1
-                def delete = TRASH
-                input "deleteHoliday${i}", "button", title: "${delete} Delete", submitOnChange: true, width: 4
             }
         }
-
-        section("Add Holidays") {
-            href(
-                name: "editHoliday${state.nextHolidayIndex}",
-                page: "pageEditHoliday",
-                title: "Add new holiday...",
-                params: [holidayIndex: state.nextHolidayIndex]
-            )
-
-            input "importSelected", "enum", title: "Import holiday lists",
-                options: GetDefaultHolidays().keySet(), multiple: true,
-                submitOnChange: true, width: 6
-            if( importSelected ) {
-                href(
-                    name: "importHref",
-                    page: "pageImport",
-                    title: "Import selected lists...",
-                    width: 6
-                )
-            }
-        }
-        debug("Finished with holidayDefinitions");
     }
 }
 
 Map pageImport() {
-    debug("Rendering pageImport");
-    dynamicPage(name: "pageImport", title: "Holiday Import progress") {
-        def alreadyImported = state.imported ?: [:];
-        importSelected.each {
-            def list = it
-            section("Importing ${list}...") {
-                try {
-                    def holidaysToImport = GetDefaultHolidays()[list];
-                    debug("Plan to import ${holidaysToImport.size()} from ${holidaysToImport}")
-                    holidaysToImport.each {
-                        debug("Entering holiday parser...")
-                        def i = state.nextHolidayIndex;
-                        def source = it;
-                        debug("Attempting ${source.name}");
-                        def importSearch = alreadyImported.find{ it.value == source["id"] &&
-                            state.holidayIndices.contains(Integer.parseInt("${it.key}")) };
-                        if( importSearch ) {
-                            debug("${source.name} already exists at index ${importSearch.key}")
-                            paragraph "${source.name} already imported; skipping"
-                        }
-                        else {
-                            app.updateSetting("holiday${i}Name", source.name)
-                            app.updateSetting("holiday${i}Span", source.startDate != null)
-                            ["Start", "End"].each {
-                                def key = it.toLowerCase() + "Date"
-                                if( source[key] ) {
-                                    app.updateSetting("holiday${i}${it}Type", source[key].type)
-                                    if( source[key].type != SPECIAL ) {
-                                        if( source[key].type == ORDINAL ) {
-                                            debug("Ordinal, ${source[key].ordinal} ${source[key].weekday.toString()} of ${source[key].month.toString()}")
-                                            app.updateSetting("holiday${i}${it}Ordinal", source[key].ordinal.toString())
-                                            app.updateSetting("holiday${i}${it}Weekday", source[key].weekday.toString())
-                                        }
-                                        else {
-                                            //Fixed
-                                            debug("Fixed, ${source[key].month.toString()} ${source[key].day}")
-                                            app.updateSetting("holiday${i}${it}Day", source[key].day)
-                                        }
-                                        app.updateSetting("holiday${i}${it}Month", source[key].month.toString())
-                                    }
-                                    else {
-                                        app.updateSetting("holiday${i}${it}Special", source[key].special)
-                                    }
-                                    app.updateSetting("holiday${i}${it}Offset", source[key].offset ?: 0)
-                                }
-                            }
-                            def colorSettings = source["settings"];
-                            app.updateSetting("holiday${i}Alignment",
-                                colorSettings["type"] != STATIC || colorSettings["colors"]?.size() > 1);
-                            app.updateSetting("holiday${i}Rotation", colorSettings["type"]);
-                            if( colorSettings["type"] == RANDOM ) {
-                                app.updateSetting("holiday${i}" + STAGGER, true);
-                            }
-                            colorSettings["colors"].each {
-                                def idToImport = AddColorToHoliday(i);
-                                app.updateSetting("holiday${i}Color${idToImport}", it.toString());
-                            }
-                            def indices = state.holidayIndices;
-                            indices.add(i);
-                            state.holidayIndices = indices;
-                            state.nextHolidayIndex += 1;
-                            alreadyImported[i] = source["id"];
-                            paragraph "Imported ${source.name}"
-                        }
+    dynamicPage(name: "pageImport", title: "Importing holidays", nextPage: "holidayDefinitions") {
+        def existing = getChildApps()*.importId().findAll{ it != null };
+        importSelected.each { list ->
+            section(list) {
+                GetDefaultHolidays()[list].each { source ->
+                    if( source.id in existing ) {
+                        paragraph "${source.name}: already added"
+                        return;
                     }
-                    paragraph "Finished importing ${list}!"
-                }
-                catch( Exception ex) {
-                    error(ex);
-                    paragraph "Importing failed!"
-                }
-            }
-            state.imported = alreadyImported;
-        }
-        app.clearSetting("importSelected")
-        debug("Finished with pageImport");
-    }
-}
-
-def pageEditHoliday(params) {
-    debug("Rendering pageEditHoliday");
-    Integer i
-    if( params?.holidayIndex != null ) {
-        i = params.holidayIndex
-        state.editingHolidayIndex = i
-    }
-    else {
-        i = state.editingHolidayIndex
-        warn("Unexpected contents of params: ${params}");
-    }
-
-    if( i == state.nextHolidayIndex && holidayIsValid(i) ) {
-        state.nextHolidayIndex += 1;
-        state.holidayIndices.add(i);
-        sortHolidays();
-    }
-
-    def formatter = DateTimeFormatter.ofPattern("MMMM");
-    def monthOptions = Month.values().collectEntries { [it, LocalDate.now().with(it).format(formatter)] }
-    formatter = DateTimeFormatter.ofPattern("EEEE");
-    def dayOptions = DayOfWeek.values().collectEntries { [it, LocalDate.now().with(it).format(formatter)]}
-
-    def name = settings["holiday${i}Name"] ?: "New Holiday"
-    dynamicPage(name: "pageEditHoliday", title: "Edit ${name}") {
-        section("Holiday definition") {
-            input "holiday${i}Name", "text", title: "Name", required: true
-            input "holiday${i}Span", "bool", defaultValue: false, title: "Date range? (If false, lights show the night before and night of the holiday.)", submitOnChange: true
-        }
-
-        def dates = ["End"]
-        if( settings["holiday${i}Span"] ) {
-            dates.add(0, "Start")
-        }
-
-        dates.each{
-            def date = it
-            section("${settings["holiday${i}Span"] ? it : "Select"} date") {
-                debug("date is ${date}")
-                input "holiday${i}${date}Type", "enum", title: "Type of Schedule", multiple: false, options: [
-                    (FIXED): "Fixed date",
-                    (ORDINAL): "Fixed weekday",
-                    (SPECIAL): "Special days"
-                ], submitOnChange: true, required: true
-                if( settings["holiday${i}${date}Type"] in [ORDINAL, FIXED] ) {
-                    if( settings["holiday${i}${date}Type"] == ORDINAL ) {
-                        input "holiday${i}${date}Ordinal", "enum", title: "Which week?",
-                            options: ORDINALS, required: true, submitOnChange: true
-                        input "holiday${i}${date}Weekday", "enum", title: "Which day?",
-                            options: dayOptions, width: 5, required: true, submitOnChange: true
-                        paragraph "\nof", width: 2
+                    try {
+                        def child = addChildApp("jdthomas24", "Holiday Lighting Plus - Holiday", source.name);
+                        child.importHoliday(source);
+                        existing << source.id;
+                        paragraph "${source.name}: added"
                     }
-                    input "holiday${i}${date}Month", "enum", title: "Month", options: monthOptions,
-                        submitOnChange: true, width: 5, required: true
-                    if( settings["holiday${i}${date}Type"] == FIXED && settings["holiday${i}${date}Month"] ) {
-                        def numDays = Month.valueOf(unarray(settings["holiday${i}${date}Month"])).length(true)
-                        input "holiday${i}${date}Day", "number", title: "Date", range:"1..${numDays}",
-                            width: 5, required: true, submitOnChange: true
+                    catch( Exception ex ) {
+                        error(ex);
+                        paragraph "${source.name}: failed (${ex.message})"
                     }
                 }
-                else if (settings["holiday${i}${date}Type"] == SPECIAL ) {
-                    input "holiday${i}${date}Special", "enum", options: SPECIALS, required: true, submitOnChange: true
-                }
-                input "holiday${i}${date}Offset", "number", title: "Offset (optional)", range:"-60..60"
             }
         }
-        debug("Finished with pageEditHoliday");
-    }
-}
-
-def pageColorSelect(params) {
-    debug("Rendering pageColorSelect");
-    int i;
-    if( params?.holidayIndex != null ) {
-        i = params.holidayIndex
-        state.editingHolidayIndex = i
-    }
-    else {
-        i = state.editingHolidayIndex
-        warn("Unexpected contents of params: ${params}");
-    }
-
-    def name = settings["holiday${i}Name"] ?: "New Holiday"
-    dynamicPage(name: "pageColorSelect", title: "Colors for ${name}") {
-        section() {
-            paragraph "Select the colors and display options for ${name}."
-
-            def floatFreq = Double.parseDouble(frequency);
-            def freqString = "${(int) floatFreq} minutes";
-            if( floatFreq <= 1 ) {
-                freqString = "${(int) (floatFreq * 60)} seconds";
-            }
-            paragraph "Static means that the colors will be applied to the lights once " +
-            "and will not change.  Otherwise, a new set of colors will " +
-            "be applied to the lights every ${freqString}. " +
-            "Random shuffles the colors between lights each time, attempting to avoid repeats. " +
-            "Sequential means that the colors will advance through the colors strictly in order."
-        }
-        section("Display Options") {
-            displayOptions("holiday${i}");
-            paragraph PICKER_JS, width: 1
-        }
-
-
-        debug("colorIndices is now ${state.colorIndices.inspect()}")
-        def colorsForThisHoliday = state.colorIndices["${i}"];
-        if( !colorsForThisHoliday ) {
-            colorsForThisHoliday = [];
-            state.colorIndices["${i}"] = colorsForThisHoliday;
-        }
-        debug("colorsForThisHoliday ${colorsForThisHoliday.inspect()}")
-
-        colorsForThisHoliday.eachWithIndex { color, index ->
-            drawColorSection("holiday${i}", color, index);
-        }
-
-        section("") {
-            input "testHoliday${i}", "button", title: "Test Holiday", submitOnChange: true
-            input "addColorToHoliday${i}", "button", title: "Add Color", submitOnChange: true
-        }
-        debug("Finished with pageColorSelect");
+        app.removeSetting("importSelected");
+        runIn(2, "beginStateMachine");
     }
 }
 
@@ -478,13 +210,8 @@ Map illuminationConfig() {
     debug("Rendering illuminationConfig");
     dynamicPage(name: "illuminationConfig", title: "Illumination Configuration") {
         section() {
-            paragraph "During the times and modes set below, the lights will be on, " +
-            "either all the time or only when sensors indicate activity. You " +
-            "can choose how the lights should behave when there's activity and " +
-            "when there's not."
-
-            paragraph "If the selected time overlaps with holiday times, the " +
-            "holiday settings will take precedence unless activity is detected."
+            paragraph "Everyday lighting during the schedule below, always on or only with activity. " +
+                "Holiday colors win when schedules overlap, unless there's activity."
 
             paragraph PICKER_JS, width:1;
         }
@@ -493,7 +220,7 @@ Map illuminationConfig() {
                 title: "Switch to control/reflect illumination state",
                 submitOnChange: true
         }
-        section("Illumination timing") {
+        section("Schedule") {
             selectStartStopTimes("illumination", "Illumination");
         }
 
@@ -590,223 +317,21 @@ private selectStartStopTimes(prefix, description) {
         width: 6, options: TIME_OPTIONS, submitOnChange: true
     ["Start", "Stop"].each {
         if( settings["${prefix}${it}Time"] == CUSTOM ) {
-            input "${prefix}${it}TimeCustom", "time", title: "Specify ${it.toLowerCase()} time:", width: 6
+            input "${prefix}${it}TimeCustom", "time", title: "${it} time", width: 6
         }
         else if (settings["${prefix}${it}Time"]) {
-            input "${prefix}${it}TimeOffset", "number", title: "${it} offset in minutes:", width: 6, range: "-240:240"
+            input "${prefix}${it}TimeOffset", "number", title: "${it} offset (minutes, - for before)", width: 6, range: "-240..240"
         }
     }
-    input "${prefix}Modes", "enum", title: "${description} during the following modes, regardless of time...",
-        width: 6, options: location.getModes()*.toString(), multiple: true
-}
-
-private holidayIsValid(int i) {
-    return settings["holiday${i}Name"] && holidayDateIsValid("holiday${i}End") &&
-        (!settings["holiday${i}Span"] || holidayDateIsValid("holiday${i}Start"))
-}
-
-private holidayDateIsValid(String key) {
-    return settings["${key}Type"] in [ORDINAL, FIXED, SPECIAL] && (
-            (settings["${key}Type"] == ORDINAL && settings["${key}Ordinal"] && settings["${key}Weekday"] ) ||
-            (settings["${key}Type"] == FIXED && settings["${key}Day"]) ||
-            (settings["${key}Type"] == SPECIAL && settings["${key}Special"] in SPECIALS.keySet())
-        ) && (settings["${key}Type"] == SPECIAL || settings["${key}Month"] != null)
-}
-
-private holidayDate(int i, String dateType, int year) {
-    def name = settings["holiday${i}Name"];
-    // debug("Finding concrete ${dateType} date for ${i} (${name})")
-    if( dateType == "Start" && !settings["holiday${i}Span"]) {
-        // For non-Span holidays, the start date is the day before the end date
-        return holidayDate(i, "End", year)?.minusDays(1);
+    def useModesKey = "${prefix}UseModes";
+    def useModes = settings[useModesKey] != null ? settings[useModesKey] : (settings["${prefix}Modes"] as Boolean);
+    input useModesKey, "bool", title: "Also show during certain modes, any time of day",
+        defaultValue: useModes, submitOnChange: true
+    if( useModes ) {
+        input "${prefix}Modes", "enum", title: "Modes", options: location.getModes()*.toString(), multiple: true
     }
-
-    def key = "holiday${i}${dateType}";
-    def type = settings["${key}Type"];
-    def month = settings["${key}Month"];
-    Integer date = settings["${key}Day"];
-    def result;
-    switch(type) {
-        case FIXED:
-            // debug("Fixed ${year}, ${month}, ${date}")
-            result = LocalDate.of(year, Month.valueOf(month), date);
-            break;
-        case ORDINAL:
-            def ordinal = settings["${key}Ordinal"]
-            def weekday = settings["${key}Weekday"]
-            // debug("Ordinal ${year}, ${month}, ${ordinal}, ${weekday}")
-            result = LocalDate.of(year, Month.valueOf(month), 15).
-                with(dayOfWeekInMonth(Integer.parseInt(ordinal), DayOfWeek.valueOf(weekday)));
-            break;
-        case SPECIAL:
-            def special = settings["${key}Special"];
-            switch(special) {
-                case "easter":
-                    result = easterForYear(year);
-                    break;
-                case "passover":
-                    result = passoverForYear(year);
-                    break;
-                case "roshHashanah":
-                    result = roshHashanahForYear(year);
-                    break;
-                default:
-                    warn("Unknown special ${special}");
-            }
-            break;
-        default:
-            warn("Invalid date format ${type} in holiday ${name}!");
-            return null;
-    }
-
-    def offset = settings["${key}Offset"] ?: 0;
-
-    return result.plusDays(offset);
-}
-
-private sortHolidays() {
-    def thisYear = LocalDate.now().getYear()
-    def originalList = state.holidayIndices
-    debug("Sorting holidays: ${originalList.inspect()}....")
-    def invalid = originalList.findAll{!holidayIsValid(it)};
-    invalid.each{ warn("Invalid holiday ${it}"); DeleteHoliday(it); }
-    def sortedList = originalList.minus(invalid).collect{
-            [it, holidayDate(it, "Start", thisYear), holidayDate(it, "End", thisYear)]
-        }.sort{ a,b ->
-            a[2] <=> b[2] ?: a[1] <=> b[1]
-        }.collect{it[0]};
-    state.holidayIndices = sortedList;
-    debug("List became ${sortedList.inspect()}")
-}
-
-void appButtonHandler(btn) {
-    debug("Button ${btn} pressed");
-    if( btn.startsWith("deleteHoliday") ) {
-        // Extract index
-        def parts = btn.minus("deleteHoliday").split("Color")
-        def index = Integer.parseInt(parts[0]);
-        if( parts.size() == 1 ) {
-            DeleteHoliday(index);
-        }
-        else {
-            DeleteColor(index, Integer.parseInt(parts[1]));
-        }
-    }
-    else if (btn.startsWith("addColorToHoliday")) {
-        def holidayIndex = Integer.parseInt(btn.minus("addColorToHoliday"));
-        AddColorToHoliday(holidayIndex);
-    }
-    else if (btn.startsWith("testHoliday")) {
-        def holidayIndex = Integer.parseInt(btn.minus("testHoliday"));
-        testHoliday(holidayIndex);
-    }
-}
-
-private AddColorToHoliday(int holidayIndex) {
-    debug("Adding color to holiday ${holidayIndex}");
-    if( !state.nextColorIndices ) {
-        state.nextColorIndices = [:];
-    }
-
-    def nextColor = state.nextColorIndices["${holidayIndex}"] ?: 0;
-    def indicesForHoliday = state.colorIndices["${holidayIndex}"];
-
-    if( indicesForHoliday ) {
-        indicesForHoliday.add(nextColor);
-        state.colorIndices["${holidayIndex}"] = indicesForHoliday;
-    }
-    else {
-        state.colorIndices["${holidayIndex}"] = [nextColor];
-    }
-    debug("colorIndices is now ${state.colorIndices.inspect()}")
-    state.nextColorIndices["${holidayIndex}"] = nextColor + 1;
-    return nextColor;
-}
-
-private DeleteHoliday(int index) {
-    debug("Deleting holiday ${index}");
-    state.holidayIndices.removeElement(index);
-    settings.keySet().findAll{
-        it.startsWith("holiday${index}") &&
-        !(it.minus("holiday${index}")[0] as char).isDigit()
-    }.each {
-        debug("Removing setting ${it}")
-        app.removeSetting(it);
-    }
-    [state.colorIndices, state.imported].each{
-        it?.findAll{
-            !state.holidayIndices.contains(Integer.parseInt(it.key))
-        }.each{ k,v ->
-            it.remove(k);
-        }
-    };
-}
-
-private DeleteColor(int holidayIndex, int colorIndex) {
-    debug("Deleting color ${colorIndex} from holiday ${holidayIndex}");
-    state.colorIndices["${holidayIndex}"].removeElement(colorIndex);
-    app.removeSetting("holiday${holidayIndex}Color${colorIndex}")
-}
-
-private StringifyDate(int index) {
-    def dates = ["End"];
-    if( !holidayIsValid(index) ) {
-        return "Invalid date";
-    }
-
-    if( settings["holiday${index}Span"] ) {
-        dates.add(0, "Start");
-    }
-    dates.collect {
-        try {
-            def result = ""
-            def offset = settings["holiday${index}${it}Offset"]
-            if( offset && Integer.parseInt(offset.toString()) != 0 ) {
-                if( offset instanceof String ) {
-                    offset = Integer.parseInt(offset);
-                }
-                def absOffset = Math.abs(offset)
-                result += "${absOffset} day${absOffset > 1 ? "s" : ""} ${offset > 0 ? "after" : "before"} "
-            }
-
-            if( settings["holiday${index}${it}Type"] != SPECIAL ) {
-                formatter = DateTimeFormatter.ofPattern("MMMM");
-                def monthEnum = unarray(settings["holiday${index}${it}Month"]);
-                def month = Month.valueOf(monthEnum);
-                def monthString = LocalDate.now().with(month).format(formatter);
-
-                if( settings["holiday${index}${it}Type"] == ORDINAL ) {
-                    def ordinal = unarray(settings["holiday${index}${it}Ordinal"]);
-                    result += "${ORDINALS[ordinal]} ";
-                    def formatter = DateTimeFormatter.ofPattern("EEEE");
-                    def dayEnum = unarray(settings["holiday${index}${it}Weekday"]);
-                    def day = DayOfWeek.valueOf(dayEnum);
-                    result += LocalDate.now().with(day).format(formatter) + " of "
-                    result += monthString;
-                }
-                else {
-                    //Fixed
-                    result += "${monthString} ${settings["holiday${index}${it}Day"]}"
-                }
-            }
-            else {
-                 result += SPECIALS[settings["holiday${index}${it}Special"]]
-            }
-            return result
-        }
-        catch(Exception ex) {
-            error(ex);
-            return "Invalid date"
-        }
-    }.join(" through ")
-}
-
-private unarray(thing) {
-    if( thing instanceof ArrayList ) {
-        return thing[0]
-    }
-    else {
-        return thing
+    else if( settings["${prefix}Modes"] ) {
+        app.removeSetting("${prefix}Modes");
     }
 }
 
@@ -830,13 +355,10 @@ void initialize() {
     if( state.deviceIndices instanceof Boolean ) {
         state.deviceIndices = []
     }
-    state.appType = HOLIDAY;
-    state.nextHolidayIndex = state.nextHolidayIndex ?: 0;
-    state.holidayIndices = state.holidayIndices ?: [];
     state.nextDeviceIndex = state.nextDeviceIndex ?: 0;
     state.deviceIndices = state.deviceIndices ?: [];
     migrateLightSlots();
-    debug("Initialize.... ${state.nextHolidayIndex.inspect()} and ${state.holidayIndices.inspect()}")
+    ["holidayIndices", "nextHolidayIndex", "colorIndices", "nextColorIndices", "imported", "editingHolidayIndex", "appType"].each{ state.remove(it) };
 
     updateSettings();
 }
@@ -925,19 +447,27 @@ void beginStateMachine(event = null) {
     recoverSunriseSunset();
 }
 
-private testHoliday(index) {
-    state.currentHoliday = index;
+// Called by a holiday child's Test button.
+void testHoliday(childId) {
+    def child = holidayChild(childId);
+    if( !child ) return;
+    state.currentHoliday = child.id;
     state.test = true;
     captureLightStates();
     turnOffIllumination();
     beginHolidayPeriod();
-    if( settings["holiday${currentHoliday}Display"] != STATIC ) {
-        [15, 30, 45].each {
-            runIn(it, "conditionalLightUpdate", [overwrite: false]);
-        }
+    if( child.displaySettings().rotation != STATIC ) {
+        [15, 30, 45].each { runIn(it, "conditionalLightUpdate", [overwrite: false]) };
     }
     runIn(60, "beginStateMachine");
 }
+
+// Called by a holiday child when it's saved or removed.
+void holidayChanged() {
+    runIn(2, "beginStateMachine");
+}
+
+Boolean debugEnabled() { debugSpew == true }
 
 private onModeChange(evt) {
     debug("Mode changed to ${location.getMode().toString()}");
@@ -987,15 +517,11 @@ private beginHolidayPeriod() {
 }
 
 private conditionalLightUpdate() {
-    def currentHoliday = state.currentHoliday;
-    if( currentHoliday != null && holidayGateOpen() ) {
+    def child = holidayChild(state.currentHoliday);
+    if( child && holidayGateOpen() ) {
         captureLightStates();
-        debug("Do light update");
-        doLightUpdate(
-            state.deviceIndices.collect{ "device${it}" },
-            state.colorIndices["${currentHoliday}"],
-            "holiday${currentHoliday}"
-        )
+        debug("Do light update for ${child.label}");
+        doLightUpdate(state.deviceIndices.collect{ "device${it}" }, child.colorMaps(), child.displaySettings());
     }
 }
 
@@ -1132,10 +658,10 @@ private determineNextLightMode(event = null) {
                 // We're going to start the display; unless it's static,
                 // schedule the updates.
                 def handlerName = "conditionalLightUpdate";
-                scheduleHandler(handlerName, frequency,
-                    settings["holiday${currentHoliday}Display"] != STATIC &&
-                        state.colorIndices["${state.currentHoliday}"]?.size() > 1 &&
-                        !state.test
+                def child = holidayChild(state.currentHoliday);
+                scheduleHandler(handlerName, holidayFrequency(),
+                    child && child.displaySettings().rotation != STATIC &&
+                        child.colorMaps().size() > 1 && !state.test
                 );
                 switchesForHoliday*.on();
                 state.lightsActive = true;
@@ -1257,85 +783,68 @@ private dateIsBetweenInclusive(date, start, end) {
         (date?.isBefore(end) || date?.isEqual(end));
 }
 
-private getHolidayDates(index) {
-    def today = LocalDate.now()
-    def thisYear = today.getYear();
-    def nextYear = thisYear + 1;
-    def lastYear = thisYear - 1;
-
-    def startDate = holidayDate(index, "Start", thisYear);
-    def endDate = holidayDate(index, "End", thisYear);
-
-    if( !startDate || !endDate ) {
-        // If calculations failed, don't try to do any fixups.
-        return [];
-    }
-
-    // If the end date is before the start date, it crosses the year boundary.
-    if( endDate.isBefore(startDate) ) {
-        // Either it started last year and ends this year...
-        if( today.isBefore(endDate) ) {
-            startDate = holidayDate(index, "Start", lastYear);
-        }
-        // ...or it starts this year and ends next year.
-        else {
-            endDate = holidayDate(index, "End", nextYear);
-        }
-    }
-
-    // If the end date has passed, we need to move to the next occurrence.
-    if( endDate.isBefore(today) ) {
-        startDate = holidayDate(index, "Start", startDate.getYear() + 1);
-        endDate = holidayDate(index, "End", endDate.getYear() + 1);
-    }
-
-    // If the end time is before the start time, the display period crosses
-    // into the following day.
+private getHolidayDates(childId) {
+    def iso = holidayChild(childId)?.holidayDatesIso();
+    if( !iso ) return [];
+    def startDate = LocalDate.parse(iso[0]);
+    def endDate = LocalDate.parse(iso[1]);
+    // Display window crossing midnight runs into the next day.
     if( getLocalTime("holidayStop")?.isBefore(getLocalTime("holidayStart")) ) {
         endDate = endDate.plusDays(1);
     }
-    debug("Holiday ${index} starts ${startDate} and ends ${endDate}");
-
     return [startDate, endDate];
 }
 
 private getCurrentOrNextHoliday() {
-    def thisYear = LocalDate.now().getYear();
-    def nextYear = thisYear + 1;
-    def today = LocalDate.now();
-    def futureHolidays = state.holidayIndices.collect{
-        def dates = getHolidayDates(it);
-        [it, dates[0], dates[1]]
-    };
-    debug("Future holidays: ${futureHolidays}");
-    def currentHolidays = futureHolidays.findAll{
-        def startDate = it[1];
-        def endDate = it[2];
-        dateIsBetweenInclusive(today, startDate, endDate);
-    };
-    debug("Current holidays: ${currentHolidays}");
-    if( currentHolidays.size() ) {
-        def result = currentHolidays.collect{
-            [it[0], Duration.between(it[1].atStartOfDay(), it[2].atStartOfDay())]
-        }.sort{ a,b -> a[1] <=> b[1] }.first();
-        debug("Selected holiday: ${result}");
-        setGlobalVar(holidayNameVar, settings["holiday${result[0]}Name"]);
-        return result[0];
+    def list = holidayList();
+    def current = list.find{ it.active };
+    if( current ) {
+        debug("Selected holiday: ${current.name}");
+        setGlobalVar(holidayNameVar, current.name);
+        return current.id;
     }
-    else {
-        setGlobalVar(holidayNameVar, "");
+    setGlobalVar(holidayNameVar, "");
+    debug(list ? "Next holiday: ${list[0].name}" : "No holidays");
+    return list ? list[0].id : null;
+}
 
-        if ( futureHolidays.size() ) {
-            def result = futureHolidays.
-                sort{ a,b -> a[1] <=> b[1] ?: a[2] <=> b[2] }.first();
-            debug("Next holiday: ${result}");
-            return result[0];
+// Valid holidays, active first (shortest wins), then by start date.
+private List holidayList() {
+    def today = LocalDate.now();
+    def fmt = DateTimeFormatter.ofPattern("MMM d");
+    def list = (getChildApps() ?: []).findAll{ it.holidayIsValid() }.collect{ c ->
+        def d = getHolidayDates(c.id);
+        d ? [id: c.id, name: c.label, s: d[0], e: d[1], start: d[0].format(fmt), end: d[1].format(fmt),
+             active: dateIsBetweenInclusive(today, d[0], d[1])] : null
+    }.findAll{ it };
+    return list.sort{ a, b ->
+        (b.active <=> a.active) ?:
+        (a.active ? Duration.between(a.s.atStartOfDay(), a.e.atStartOfDay()) <=> Duration.between(b.s.atStartOfDay(), b.e.atStartOfDay()) : 0) ?:
+        (a.s <=> b.s) ?: (a.e <=> b.e)
+    };
+}
+
+private holidayChild(id) {
+    return id == null ? null : getChildApps()?.find{ it.id == id };
+}
+
+private String holidayScheduleSummary() {
+    def t = { pre ->
+        def v = settings["${pre}Time"];
+        if( !v ) return null;
+        if( v == CUSTOM ) {
+            def d = settings["${pre}TimeCustom"] ? timeToday(settings["${pre}TimeCustom"]) : null;
+            if( !d ) return "a set time";
+            def f = new SimpleDateFormat("h:mm a");
+            f.setTimeZone(location.timeZone);
+            return f.format(d);
         }
-        else {
-            debug("No holidays");
-            return null;
-        }
-    }
+        def off = (settings["${pre}TimeOffset"] ?: 0) as Integer;
+        return TIME_OPTIONS[v] + (off ? " ${off > 0 ? "+" : ""}${off} min" : "");
+    };
+    def a = t("holidayStart"), b = t("holidayStop");
+    def text = a && b ? "${a} to ${b}" : "Set the times holiday lights show";
+    return text + ", colors change every ${FREQ_OPTIONS.find{ it.key.toString() == holidayFrequency() }?.value ?: "5 minutes"}";
 }
 
 private lightsOff() {
@@ -1460,6 +969,7 @@ private getMaxTimePeriod(prefix, startStop) {
 
 private isDuringHoliday(currentHoliday) {
     def dates = getHolidayDates(currentHoliday);
+    if( !dates ) return false;
     def startTime = LocalDateTime.of(dates[0],
             getMaxTimePeriod("holiday", "Start")
     );
@@ -1680,6 +1190,9 @@ private Map GetDefaultHolidays() {
 // #region Light selection, restore and holiday switch
 
 @Field static final String GATE_NONE = "none";
+@Field static final String DEFAULT_FREQ = "5";
+
+private String holidayFrequency() { (frequency ?: DEFAULT_FREQ).toString() }
 @Field static final String GATE_EXISTING = "existing";
 @Field static final String GATE_VIRTUAL = "virtual";
 
@@ -1852,46 +1365,6 @@ private drawPicker(inputKey) {
         "</select>",width: 4
 }
 
-private displayOptions(prefix = "") {
-    input "${prefix}${ALIGNMENT}", "bool",
-        title: "Different colors on different lights?",
-        width: 4, submitOnChange: true, defaultValue: true
-    input "${prefix}${ROTATION}", "enum", title: "How to rotate colors",
-        width: 4, options: [
-            (RANDOM): "Random",
-            (STATIC):  "Static",
-            (SEQUENTIAL): "Sequential"
-        ], submitOnChange: true
-    def staggerKey = prefix + STAGGER;
-    def stagger = settings[staggerKey];
-    input staggerKey, "bool",
-        title: "Change lights ${maybeBold("simultaneously", !stagger)} " +
-            "or ${maybeBold("separately", stagger)}?",
-        width: 4, submitOnChange: true
-    if( !settings["${prefix}${ALIGNMENT}"] && settings["${prefix}${ROTATION}"] == STATIC) {
-        paragraph "Note: With this combination, only the first color will ever be used!"
-    }
-}
-
-@Field final static String ALIGNMENT = "Alignment"
-@Field final static String ROTATION = "Rotation"
-
-private drawColorSection(prefix, color, index) {
-    def inputKey = "${prefix}Color${color}"
-    debug("Color ${index+1} is ${settings[inputKey]}")
-
-    // For each existing color slot, display four things:
-    section("Color ${index+1}") {
-
-        // Map, picker, and presets displayed here
-        drawPicker(inputKey);
-
-        // And finally a delete button.
-        def delete = TRASH
-        def capPrefix = prefix ? prefix[0].toUpperCase() + prefix[1..-1] : "";
-        input "delete${capPrefix}Color${color}", "button", title: "${delete} Delete", submitOnChange: true, width: 3
-    }
-}
 
 private scheduleHandler(handlerName, frequency, recurring = true) {
     unschedule(handlerName);
@@ -1947,99 +1420,45 @@ private runHandler(data) {
     };
 }
 
-private getColors(colorIndices, desiredLength, prefix = "") {
-    debug("getColors(${colorIndices}, ${desiredLength}, ${prefix})")
-    if( desiredLength == 0 ) {
+private getColors(List colors, desiredLength, String mode) {
+    if( desiredLength == 0 || !colors ) {
+        if( !colors ) warn("No valid colors found!");
         return [];
     }
-
-    def colors = colorIndices.collect{ parseColorMap("${prefix}Color${it}") };
-    debug("Colors${prefix ? " for " + prefix : ""}: ${colors.inspect()}");
-    colors = colors.findAll{it && it.containsKey("hue") && it.containsKey("saturation") && it.containsKey("level")};
-
-    if( colors.size() <= 0 ) {
-        warn("No valid colors found!");
-        return [];
-    }
-
-    def mode = settings["${prefix}Rotation"];
     def additional = mode == SEQUENTIAL ? colors.size() : 0;
-
     def result = [];
-    // If we don't have enough colors, we'll need to repeat the colors.
     while( result.size() < desiredLength + additional ) result += colors;
+    if( mode == RANDOM ) Collections.shuffle(result);
 
-    if( mode == RANDOM ) {
-        Collections.shuffle(result);
-    }
-
-    debug("Selected colors: ${result.inspect()}");
     def offset = 0;
     if( mode == SEQUENTIAL ) {
         offset = state.sequentialIndex ?: 0;
         state.sequentialIndex = (offset + 1) % (additional ?: 1);
-        debug("Starting from offset ${offset} (next is ${state.sequentialIndex})");
     }
     def subList = result[offset..<(offset + desiredLength)];
     def reshuffles = 0;
-    while( colors.size() > 1 && mode == RANDOM && subList == state.lastColors && reshuffles < 10) {
+    while( colors.size() > 1 && mode == RANDOM && subList == state.lastColors && reshuffles < 10 ) {
         reshuffles++;
-        debug("Colors are the same as last time; shuffling and trying again");
         Collections.shuffle(result);
         subList = result[offset..<(offset + desiredLength)];
     }
-    debug("Sublist: ${subList.inspect()}");
+    debug("Colors this round: ${subList.inspect()}");
     state.lastColors = subList;
     return subList;
 }
 
-def doLightUpdate(devices, colorIndices, prefix = "") {
-    // Assemble the list of devices to use.
-    if( settings[prefix + ALIGNMENT] ) {
-        // Multiple colors displayed simultaneously.
-        devices = devices.collect{ [it] };
-    }
-    else {
-        // Single color displayed at a time.
-        devices = [devices];
-    }
-
-    // Assemble the list of colors to apply.
-    def colors = getColors(
-        colorIndices,
-        devices.size(),
-        prefix
-    );
-
-    // Apply the colors to the devices.
-    def delays = colorIndices.size() > 1 ?
-                    generateDelays(prefix, devices.size()) :
-                    (0..<devices.size()).collect{ 0 };
-    [
-        devices,
-        colors,
-        delays
-    ].transpose().
-      collectMany{
-        def innerDelays = colorIndices.size() > 1 ?
-                            generateDelays(prefix, it[0].size()) :
-                            (0..<it[0].size()).collect{ 0 };
-        [
-            it[0],
-            innerDelays
-        ].transpose().
-        collect{ deviceAndTime -> [deviceAndTime[0], it[1], deviceAndTime[1] + it[2]] }
-      }.groupBy{it[2]}.
-      each {
-        def delay = it.key;
-        def deviceColorPairs = it.value.collect{ [device: it[0], color: it[1]] };
-        debug("Setting ${deviceColorPairs.inspect()} in ${delay} seconds")
-        runInMillis((Long) (delay * 1000), "setColor", [
-            data: [
-                deviceColorPairs: deviceColorPairs
-            ],
-            overwrite: false
-        ]);
+private doLightUpdate(List devices, List colorList, Map display) {
+    devices = display.alignment ? devices.collect{ [it] } : [devices];
+    def colors = getColors(colorList, devices.size(), display.rotation);
+    if( !colors ) return;
+    def multi = colorList.size() > 1;
+    def delays = multi ? generateDelays(display.stagger, devices.size()) : (0..<devices.size()).collect{ 0 };
+    [devices, colors, delays].transpose().collectMany{
+        def inner = multi ? generateDelays(display.stagger, it[0].size()) : (0..<it[0].size()).collect{ 0 };
+        [it[0], inner].transpose().collect{ dt -> [dt[0], it[1], dt[1] + it[2]] }
+    }.groupBy{ it[2] }.each {
+        def pairs = it.value.collect{ [device: it[0], color: it[1]] };
+        runInMillis((Long) (it.key * 1000), "setColor", [data: [deviceColorPairs: pairs], overwrite: false]);
     }
 }
 
@@ -2052,22 +1471,11 @@ private setColor(data) {
     }
 }
 
-private generateDelays(prefix, count) {
-    if( count == 1 ) {
-        return [0];
-    }
-
-    def stagger = settings[prefix + STAGGER];
+private generateDelays(Boolean stagger, count) {
+    if( count == 1 || !stagger ) return (0..<count).collect{ 0 };
     def result = [];
-    if( stagger ) {
-        0.step(state.spread, state.spread / count) {
-            result << it;
-        }
-        Collections.shuffle(result);
-    }
-    else {
-        result = (0..<count).collect{ 0 };
-    }
+    0.step(state.spread ?: 60, (state.spread ?: 60) / count) { result << it };
+    Collections.shuffle(result);
     return result;
 }
 
@@ -2112,7 +1520,6 @@ private generateDelays(prefix, count) {
 @Field static final String SEQUENTIAL = "sequential";
 @Field static final String STAGGER = "Stagger";
 
-@Field static final String HOLIDAY = "Holiday";
 
 
 void debug(String msg) {
@@ -2145,10 +1552,6 @@ private hydrateDevice(deviceID) {
 }
 
 // Color settings hold Groovy map text like "[hue:82, saturation:100, level:100]".
-private Map parseColorMap(String settingName) {
-    return colorMapFor(settings[settingName]);
-}
-
 @Field static final String TRASH = "&#128465;"
 
 // Color picker helpers, injected inline so no File Manager file is needed.
@@ -2229,106 +1632,5 @@ private HSVtoRGB(Map hsv) {
             String.format("%02x", num)
         }.join();
 }
-
-private static easterForYear(int Y) {
-        float A, B, C, P, Q, M, N, D, E;
-
-        // All calculations done
-        // on the basis of
-        // Gauss Easter Algorithm
-        //
-        // Taken from https://www.geeksforgeeks.org/how-to-calculate-the-easter-date-for-a-given-year-using-gauss-algorithm/
-        A = Y % 19;
-        B = Y % 4;
-        C = Y % 7;
-        P = (float)Math.floor(Y / 100);
-        Q = (float)Math.floor(
-            (13 + 8 * P) / 25);
-        M = (15 - Q + P - P / 4) % 30;
-        N = (4 + P - P / 4) % 7;
-        D = (19 * A + M) % 30;
-        E = (2 * B + 4 * C + 6 * D + N) % 7;
-        int days = (int)(22 + D + E);
-
-        // A corner case,
-        // when D is 29
-        if ((D == 29) && (E == 6)) {
-            return LocalDate.of(Y, 4, 19);
-        }
-        // Another corner case,
-        // when D is 28
-        else if ((D == 28) && (E == 6)) {
-            return LocalDate.of(Y, 4, 18);
-        }
-        else {
-
-            // If days > 31, move to April
-            // April = 4th Month
-            if (days > 31) {
-                return LocalDate.of(Y, 4, days-31);
-            }
-            // Otherwise, stay on March
-            // March = 3rd Month
-            else {
-                return LocalDate.of(Y, 3, days);
-            }
-        }
-}
-
-private static LocalDate passoverForYear(int Y) {
-    // Taken from https://webspace.science.uu.nl/~gent0113/easter/easter_text2a.htm
-    int MH, DH;
-    float A,B,P,S,Q,R,C,DMH;
-
-    A = (12*Y + 12) % 19;
-    B = Y % 4;
-    S = (5*(1979335 - 313*Y)+(765433 * A))/492480 + B/4;
-    Q = (float) Math.floor(S);
-    R = S - Q;
-    C = (Q + 3*Y + 5*B + 1) % 7;
-
-    float diff_jg = (float) Math.floor(Y/100) - (float) Math.floor(Y/400)-2;
-
-    DMH = Q + diff_jg + 92;
-    P = 0;
-    if((C == 2) || (C == 4) || (C == 6)) P=1;           // because of Adu
-    if((C == 1) && (A > 6) && (R > 1366/2160)) P=2;     // because of Gatarad
-    if((C == 0) && (A > 11) && (R > 23268/25920)) P=1;  // because of Batu Thakpad
-
-    DMH += P;
-    MH = (int) Math.floor((DMH - 62)/30.6);
-    DH = (int) Math.floor(DMH - 62 - 30.6*MH) + 1;
-    MH += 2;
-
-    return LocalDate.of(Y, MH, 1).plusDays(DH - 1);
-}
-
-private static LocalDate roshHashanahForYear(int year) {
-    // Taken from https://quasar.as.utexas.edu/BillInfo/ReligiousCalendars.html
-    int Y = year - 1900;
-    int G = year % 19 + 1;
-    int S = (11*G - 6) % 30;
-
-    double nPlusFrac = 6.057778996 + 1.554241797*((12*G) % 19) + 0.25*(Y%4) - 0.003177794*Y;
-
-    int N = (int) Math.floor(nPlusFrac);
-    double fraction = nPlusFrac - N;
-
-    LocalDate tentative = LocalDate.of(year, Month.SEPTEMBER, 1).plusDays(N - 1);
-
-    switch(tentative.getDayOfWeek()) {
-        case DayOfWeek.SUNDAY:
-        case DayOfWeek.WEDNESDAY:
-        case DayOfWeek.FRIDAY:
-            return tentative.plusDays(1);
-        case DayOfWeek.MONDAY:
-            return tentative.plusDays((fraction > 0.898 && (12 * G) % 19 > 11) ? 1 : 0);
-        case DayOfWeek.TUESDAY:
-            return tentative.plusDays((fraction > 0.633 && (12 * G) % 19 > 6) ? 2 : 0);
-        default:
-            return tentative;
-    }
-}
-
 
 // #endregion

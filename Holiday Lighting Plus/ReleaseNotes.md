@@ -1,3 +1,27 @@
+**Release: Holiday Lighting Plus v1.0.1**
+Holidays are now their own apps nested under Holiday Lighting Plus, and setup is cleaner.
+
+**Problem:**
+- All holidays lived inside one app, behind several layers of pages.
+- The required Update Frequency field had no default, so other changes (like picking a time) wouldn't save until it was set.
+- Setup pages had small print, long help text and a long list of modes always showing.
+- A single-day holiday always included the day before, even for a morning-only display.
+
+**The Fix:**
+- Each holiday is a child app (**Holiday Lighting Plus - Holiday**) listed on the main page. Add one, or add a whole list (United States, Christian, Jewish) from **Holiday schedule and options**.
+- Lights, holiday times, color change speed, extra switches, everyday lighting and Advanced options are set once in the parent.
+- Each holiday has its name, dates, colors, color pattern and a 60 second **Test** button on one page.
+- New **Also show the day before** switch on single-day holidays (on by default, same as before).
+- **Change colors every** defaults to 5 minutes and no longer blocks other changes.
+- Normal size text, shorter help, and modes hidden behind an **Also show during certain modes** switch.
+- The main page shows the holiday showing now or coming up next.
+
+**Action needed:**
+- Update through HPM. The holiday child app installs with it.
+- Holidays made in v1.0.0 don't carry over. Your lights and other settings stay; add your holidays again (or import a list).
+
+---
+
 **Release: Holiday Lighting Plus v1.0.0**
 First release, based on Mike Bishop's Holiday Lighting.
 
