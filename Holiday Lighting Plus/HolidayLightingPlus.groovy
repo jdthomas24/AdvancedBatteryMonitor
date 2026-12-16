@@ -1,5 +1,5 @@
 /*
-    Holiday Lighting Plus  v1.0.3
+    Holiday Lighting Plus  v1.0.4
     Based on Holiday Lighting by Mike Bishop (https://github.com/MikeBishop/hubitat-holiday)
     Copyright (c) 2022 Mike Bishop. MIT License, see LICENSE in this folder.
     Changes copyright (c) 2026 jdthomas24, same license.
@@ -551,7 +551,7 @@ private List tipsTopics() {
             "<li><b>Weekday of a month:</b> like the 4th Thursday of November, or the last Monday of May.</li>" +
             "<li><b>Special:</b> Easter, Passover or Rosh Hashanah, worked out each year.</li></ul>" +
             "<p><b>Shift by days</b> moves the date, for example 1 day after Thanksgiving. <b>Date range</b> covers several days, like a whole season.</p>" +
-            "<p><b>Pick a holiday</b> at the top of a holiday fills in its dates. Holidays that move each year (Thanksgiving, Easter, Mother's Day) are worked out every year for you.</p>" +
+            "<p>In a holiday's <b>Date</b> page, choose <b>A built-in holiday</b> and pick it from the list. Holidays that move each year (Thanksgiving, Easter, Mother's Day) are worked out every year for you. Or choose <b>My own date</b>:</p>" +
             "<p><b>Also show the evening before</b> adds the night before a single-day holiday, like Christmas Eve for Christmas Day. It's off by default.</p>"],
         [id: "colors", label: "Colors", title: "Colors and patterns", group: "Holidays", icon: "pi-palette", body:
             "<ul><li><b>Static:</b> colors are set once and stay.</li>" +
@@ -1465,7 +1465,7 @@ private LocalTime getLocalTime(prefix) {
 
 // #region Light selection, restore and holiday switch
 
-@Field static final String APP_VERSION = "1.0.3";
+@Field static final String APP_VERSION = "1.0.4";
 @Field static final String APP_NAME = "Holiday Lighting Plus";
 @Field static final String CHILD_NAME = "Holiday Lighting Plus - Holiday";
 @Field static final String DOCS_URL = "https://github.com/jdthomas24/Hubitat-Apps-Drivers/tree/main/Holiday%20Lighting%20Plus";

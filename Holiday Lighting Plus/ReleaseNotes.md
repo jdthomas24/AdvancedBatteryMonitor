@@ -1,3 +1,22 @@
+**Release: Holiday Lighting Plus v1.0.4**
+Holiday pages are split into Date and Colors, and a holiday is either built-in or your own date.
+
+**Problem:**
+- Picking a built-in holiday also filled in Type, Month and Day below it, so the date was asked for twice and was easy to break.
+- Picking one didn't always apply cleanly: the name could stay the same and Type could come up blank.
+- Everything for a holiday sat on one long page.
+
+**The Fix:**
+- Each holiday opens to a short summary: its date and next occurrence, a **Date** page, a **Colors** page with swatches, and **Test**.
+- On **Date**, choose **A built-in holiday** (one list, dates worked out every year, optional name) or **My own date** (same date every year, a weekday of a month, or based on Easter, Passover or Rosh Hashanah).
+- Built-in holidays store only which holiday they are, so their dates can't get out of step.
+- **Also show the evening before** is one switch under Options.
+
+**Action needed:**
+- Update through HPM. Holidays added from a list switch to built-in on their own. Holidays you set up by hand keep their date as **My own date**.
+
+---
+
 **Release: Holiday Lighting Plus v1.0.3**
 Pick a holiday from a list and its dates are worked out every year. One-day holidays now show one day.
 
