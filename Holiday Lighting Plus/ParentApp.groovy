@@ -1,5 +1,5 @@
 /*
-    Holiday Lighting Plus  v1.0.16
+    Holiday Lighting Plus  v1.0.17
     Based on Holiday Lighting by Mike Bishop (https://github.com/MikeBishop/hubitat-holiday)
     Copyright (c) 2022 Mike Bishop. MIT License, see LICENSE in this folder.
     Changes copyright (c) 2026 jdthomas24, same license.
@@ -244,7 +244,6 @@ Map holidayPage(params) {
                 options: [(MODE_PRESET): "A built-in holiday (date worked out every year)", (MODE_CUSTOM): "My own date"]
             if( hMode(id) == MODE_PRESET ) {
                 input k("holidayPresetKey"), "enum", title: "Holiday", options: presetOptions(), submitOnChange: true, width: 6
-                input k("holidayName"), "text", title: "Name (optional, to rename it)", submitOnChange: true, width: 6
             }
             else {
                 input k("holidayName"), "text", title: "Name", required: true, submitOnChange: true, width: 6
@@ -318,7 +317,10 @@ Map holidayPage(params) {
             paragraph rawHtml: true, state.testNote ?: hintHtml("Shows this holiday for a minute, then puts the lights and switches back the way they were, even with Restore lights off."), width: 8
             state.remove("testNote");
         }
-        section(title: "<b>Remove</b>") {
+        section(title: hMode(id) == MODE_PRESET ? "<b>Rename or remove</b>" : "<b>Remove</b>") {
+            if( hMode(id) == MODE_PRESET ) {
+                input k("holidayName"), "text", title: "Name shown in the list (optional)", submitOnChange: true, width: 8
+            }
             input "hRemove", "button", width: 4, title: "<i class='pi pi-trash mr-2' aria-hidden='true'></i>Remove this holiday",
                 inputClass: "app-ui-button"
         }
@@ -430,6 +432,12 @@ private String hStatusHtml(id) {
     def when = iso ? (iso[0] == iso[1] ? LocalDate.parse(iso[0]).format(fmt) :
         "${LocalDate.parse(iso[0]).format(fmt)} to ${LocalDate.parse(iso[1]).format(fmt)}") : "";
     def times = holidayTimesText(id);
+    def unfinished = ["holidayStart", "holidayStop"].findAll{ hs(id, "${it}Time") && !hTimeComplete(id, it) };
+    if( unfinished ) {
+        return messageHtml("warn", "fa-solid fa-exclamation-triangle", "<b>${hDescribe(id)}</b>" +
+            "<div class='mt-1' style='font-size:14px;'>Pick the time for ${unfinished.collect{ it == "holidayStart" ? "From" : "Until" }.join(" and ")} in step 2. " +
+            "Until then it uses ${times}.</div>");
+    }
     return messageHtml("success", "pi pi-calendar", "<b>${hDescribe(id)}</b>" +
         (when ? "<div class='mt-1' style='font-size:14px;'>Next: ${when} &middot; ${times}</div>" : ""));
 }
@@ -1795,7 +1803,7 @@ private tval(String key, ctx = null) {
     def group = key.startsWith("holidayStart") ? "holidayStart" : (key.startsWith("holidayStop") ? "holidayStop" : null);
     if( group == null ) return settings[key];
     def h = holidayChild(ctx != null ? ctx : state.timeContext);
-    if( h != null && hs(h, "${group}Time") ) return hs(h, key);
+    if( h != null && hTimeComplete(h, group) ) return hs(h, key);
     if( settings["${group}Time"] ) return settings[key];
     switch( key ) {
         case "holidayStartTime": return SUNSET;
@@ -1803,6 +1811,12 @@ private tval(String key, ctx = null) {
         case "holidayStopTimeCustom": return defaultStopTime();
         default: return null;
     }
+}
+
+// A holiday's own From or Until counts once it's finished (a specific time needs the time picked).
+private Boolean hTimeComplete(id, String group) {
+    def v = hs(id, "${group}Time");
+    return v && (v != CUSTOM || hs(id, "${group}TimeCustom"));
 }
 
 // 11:00 PM today, in the hub's time format.
@@ -2320,7 +2334,7 @@ private static LocalDate roshHashanahForYear(int year) {
 
 // #region Light selection, restore and holiday switch
 
-@Field static final String APP_VERSION = "1.0.16";
+@Field static final String APP_VERSION = "1.0.17";
 @Field static final String APP_NAME = "Holiday Lighting Plus";
 @Field static final String DOCS_URL = "https://github.com/jdthomas24/Hubitat-Apps-Drivers/tree/main/Holiday%20Lighting%20Plus";
 @Field static final String PAYPAL_URL = "https://www.paypal.com/paypalme/jdthomas24?locale.x=en_US&country.x=US";
