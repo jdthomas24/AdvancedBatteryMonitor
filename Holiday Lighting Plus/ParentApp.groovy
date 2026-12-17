@@ -1,5 +1,5 @@
 /*
-    Holiday Lighting Plus  v1.0.9
+    Holiday Lighting Plus  v1.0.10
     Based on Holiday Lighting by Mike Bishop (https://github.com/MikeBishop/hubitat-holiday)
     Copyright (c) 2022 Mike Bishop. MIT License, see LICENSE in this folder.
     Changes copyright (c) 2026 jdthomas24, same license.
@@ -173,13 +173,16 @@ Map holidayDefinitions() {
                 if( importSelected ) {
                     href name: "importHref", page: "pageImport", width: 6,
                         title: "<i class='fa-regular fa-plus mr-2' aria-hidden='true'></i>Add them",
-                        description: "They show in the Holidays list on the main page"
+                        description: "They start turned off. Turn on the ones you want"
                 }
             }
             if( hIds() ) {
                 section(title: "<b>Turn holidays off or on</b>") {
                     paragraph rawHtml: true, hintHtml("Turned-off holidays stay in the app with their settings but don't show. " +
                         "They're grouped under Turned off on the main page.")
+                    input "allOff", "button", width: 3, inputClass: "app-ui-button", title: "<i class='pi pi-power-off mr-2' aria-hidden='true'></i>Turn all off"
+                    input "allOn", "button", width: 3, inputClass: "app-ui-button", title: "<i class='pi pi-check mr-2' aria-hidden='true'></i>Turn all on"
+                    paragraph "", width: 6
                     def onOpts = hIds().findAll{ hOn(it) }.collectEntries{ [(it.toString()): hName(it) ?: "New holiday"] };
                     def offOpts = hIds().findAll{ !hOn(it) }.collectEntries{ [(it.toString()): hName(it) ?: "New holiday"] };
                     if( onOpts ) {
@@ -337,6 +340,11 @@ void appButtonHandler(String btn) {
                 runIn(2, "beginStateMachine");
             }
             break;
+        case "allOff":
+        case "allOn":
+            hIds().each{ app.updateSetting(hk(it, "holidayUse"), [type: "bool", value: btn == "allOn"]) };
+            runIn(2, "beginStateMachine");
+            break;
         case "turnOffSelected":
         case "turnOnSelected":
             def on = btn == "turnOnSelected";
@@ -434,7 +442,8 @@ Map pageImport() {
                         return "<div class='hub-text-danger'><i class='fa-solid fa-exclamation-triangle mr-2'></i>${PRESETS[key].name}: failed (${ex.message})</div>";
                     }
                 };
-                paragraph rawHtml: true, pageCss() + lines.join("")
+                paragraph rawHtml: true, pageCss() + lines.join("") +
+                    "<div class='text-color-secondary mt-2' style='font-size:14px;'>New ones start turned off. Open one and turn on <b>Use this holiday</b>, or use Turn holidays off or on in Holiday schedule.</div>"
             }
         }
         app.removeSetting("importSelected");
@@ -451,6 +460,49 @@ Map pageImport() {
     "Christian": ["epiphany", "ashWednesday", "palmSunday", "holyWeek", "goodFriday", "easter", "pentecost", "christmas"],
     "Jewish": ["passover", "roshHashanah", "yomKippur"]
 ]
+
+Map illuminationConfig() {
+    dynamicPage(name: "illuminationConfig", title: "Everyday lighting") {
+        section() {
+            paragraph rawHtml: true, pageCss() + hintHtml("Optional lighting outside holidays, always on during its schedule or only with activity. " +
+                "Holiday colors win when schedules overlap, unless there's activity.")
+        }
+        section(title: "<b>Schedule</b>") {
+            timeRow("illumination", "Start", "From");
+            timeRow("illumination", "Stop", "Until");
+            modesToggle("illumination", "Also on during certain modes, any time of day");
+        }
+        section(title: "<b>Control switch</b>") {
+            input "illuminationSwitch", "capability.switch", title: "Switch that turns everyday lighting on and shows its state",
+                submitOnChange: true
+        }
+
+        def anySensors = motionTriggers || contactTriggers || lockTriggers;
+        def anyTriggers = anySensors || illuminationSwitch;
+        section(title: "<b>Activity</b>") {
+            input "motionTriggers", "capability.motionSensor", title: "Motion (active)", multiple: true, submitOnChange: true, width: 4
+            input "contactTriggers", "capability.contactSensor", title: "Contacts (open)", multiple: true, submitOnChange: true, width: 4
+            input "lockTriggers", "capability.lock", title: "Locks (unlocked)", multiple: true, submitOnChange: true, width: 4
+            if( anySensors ) {
+                input "duration", "number", title: "Stay on this many minutes after activity stops", width: 6
+            }
+        }
+        def untriggeredMode = settings["untriggeredIlluminationMode"];
+        if( anyTriggers ) {
+            section(title: "<b>Lights " + (anySensors ? "with activity" : "when switched on") + "</b>") {
+                getIlluminationConfig("triggered", false);
+                input "otherIlluminationSwitches", "capability.switch", title: "Also turn on", multiple: true
+            }
+        }
+        else if( untriggeredMode == null || untriggeredMode == OFF ) {
+            app.updateSetting("untriggeredIlluminationMode",
+                lightDevices()*.hasCapability("ColorTemperature").any{ a -> a } ? CT : RGB);
+        }
+        section(title: "<b>Lights " + (anyTriggers ? "when idle" : "during the schedule") + "</b>") {
+            getIlluminationConfig("untriggered", anyTriggers);
+        }
+    }
+}
 
 Map advancedOptions() {
     dynamicPage(name: "advancedOptions", title: "Advanced") {
@@ -1865,12 +1917,13 @@ private String hSummary(id, Map entry) {
     return (entry?.active ? "Today, " : "") + when;
 }
 
-// Called by "Add holidays from a list". Not shown on the page being built, so settings save directly.
+// Called by "Add holidays from a list". They start turned off; turn on the ones you want. Not shown on the page being built, so settings save directly.
 private void hImportPreset(id, String key) {
     def p = PRESETS[key];
     if( !p ) return;
     app.updateSetting(hk(id, "holidayMode"), [type: "enum", value: MODE_PRESET]);
     app.updateSetting(hk(id, "holidayPresetKey"), [type: "enum", value: key]);
+    app.updateSetting(hk(id, "holidayUse"), [type: "bool", value: false]);
     app.updateSetting(hk(id, "holidayDayBefore"), [type: "bool", value: false]);
     app.updateSetting(hk(id, "holidayRotation"), [type: "enum", value: p.pattern]);
     app.updateSetting(hk(id, "holidayAlignment"), [type: "bool", value: true]);
@@ -2167,7 +2220,7 @@ private static LocalDate roshHashanahForYear(int year) {
 
 // #region Light selection, restore and holiday switch
 
-@Field static final String APP_VERSION = "1.0.9";
+@Field static final String APP_VERSION = "1.0.10";
 @Field static final String APP_NAME = "Holiday Lighting Plus";
 @Field static final String DOCS_URL = "https://github.com/jdthomas24/Hubitat-Apps-Drivers/tree/main/Holiday%20Lighting%20Plus";
 @Field static final String PAYPAL_URL = "https://www.paypal.com/paypalme/jdthomas24?locale.x=en_US&country.x=US";
