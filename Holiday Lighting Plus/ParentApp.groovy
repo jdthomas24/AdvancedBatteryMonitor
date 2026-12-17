@@ -1,5 +1,5 @@
 /*
-    Holiday Lighting Plus  v1.0.17
+    Holiday Lighting Plus  v1.0.18
     Based on Holiday Lighting by Mike Bishop (https://github.com/MikeBishop/hubitat-holiday)
     Copyright (c) 2022 Mike Bishop. MIT License, see LICENSE in this folder.
     Changes copyright (c) 2026 jdthomas24, same license.
@@ -96,6 +96,7 @@ Map mainPage() {
     def installed = app.getInstallationState() == "COMPLETE";
     hIds().findAll{ hBlank(it) }.each{ hRemove(it) };
     state.remove("hEdit");
+    state.remove("colorsOpen");
     def holidays = installed ? holidayList() : [];
     dynamicPage(name: "mainPage", title: "", install: true, uninstall: true) {
         section(sectionClass: "hlp-overview") {
@@ -221,6 +222,7 @@ Map holidayPage(params) {
         if( params.token?.toString() == ((state.hNext ?: 1) as Integer).toString() ) state.hEdit = hAdd();
     }
     else if( params?.id != null ) {
+        if( state.hEdit?.toString() != params.id.toString() ) state.remove("colorsOpen");
         state.hEdit = params.id.toString() as Integer;
     }
     def id = holidayChild(state.hEdit);
@@ -265,14 +267,21 @@ Map holidayPage(params) {
         }
         section(title: stepTitle(3, "Colors")) {
             def picked = (WARM_COLORS + COOL_COLORS).findAll{ hs(id, colorKey(it)) == true };
-            paragraph rawHtml: true, pickedColorsHtml(picked), width: 12
-            (WARM_COLORS + COOL_COLORS).each { n ->
-                input k(colorKey(n)), "bool", title: colorTitleHtml(n, n in picked), width: 3, defaultValue: false, submitOnChange: true
+            def custom = hexList(hs(id, "holidayCustomColors"));
+            def open = state.colorsOpen == true || !colors;
+            paragraph rawHtml: true, pickedColorsHtml(picked, custom), width: 8
+            if( colors ) {
+                input "toggleColors", "button", width: 4, inputClass: "app-ui-button",
+                    title: open ? "<i class='pi pi-check mr-2' aria-hidden='true'></i>Done picking colors" :
+                        "<i class='pi pi-palette mr-2' aria-hidden='true'></i>Change colors"
             }
-            input k("holidayCustomColors"), "text", title: "Custom colors (optional, like #FF8800, #00AAFF)",
-                submitOnChange: true, width: 6
-            paragraph rawHtml: true, "<div class='font-semibold mb-1'>Your colors</div>" +
-                (colors ? swatchesHtml(colors) : hintHtml("Pick at least one color, then tap Update.")), width: 6
+            if( open ) {
+                (WARM_COLORS + COOL_COLORS).each { n ->
+                    input k(colorKey(n)), "bool", title: colorTitleHtml(n, n in picked), width: 3, defaultValue: false, submitOnChange: true
+                }
+                input k("holidayCustomColors"), "text", title: "Custom colors (optional, like #FF8800, #00AAFF)",
+                    submitOnChange: true, width: 6
+            }
             def moving = (hs(id, "holidayRotation") ?: STATIC) != STATIC;
             input k("holidayRotation"), "enum", title: "How the colors change", width: 4, submitOnChange: true, defaultValue: STATIC,
                 options: [(STATIC): "They don't, set once", (RANDOM): "Shuffle them", (SEQUENTIAL): "Step through in order"]
@@ -339,6 +348,9 @@ void appButtonHandler(String btn) {
             else {
                 state.testNote = messageHtml("warn", "fa-solid fa-exclamation-triangle", "Pick a color first.");
             }
+            break;
+        case "toggleColors":
+            state.colorsOpen = !(state.colorsOpen == true);
             break;
         case "hRemove":
             if( id != null ) {
@@ -1020,18 +1032,19 @@ private String colorTitleHtml(String name, Boolean on) {
     on ? colorChipHtml(name, true) : "<span style='opacity:.55;'>${colorDotHtml(name)}${name}</span>"
 }
 
-private String colorChipHtml(String name, Boolean check) {
-    def hex = HSVtoRGB(COLORS[name]);
+private String colorChipHtml(String name, Boolean check, String hexOverride = null) {
+    def hex = hexOverride ?: HSVtoRGB(COLORS[name]);
     def r = Integer.parseInt(hex[1..2], 16), g = Integer.parseInt(hex[3..4], 16), b = Integer.parseInt(hex[5..6], 16);
     def ink = (0.299 * r + 0.587 * g + 0.114 * b) > 150 ? "#111" : "#fff";
     "<span style='display:inline-block;padding:2px 10px;border-radius:999px;background:${hex};color:${ink};font-weight:700;" +
     "box-shadow:0 0 0 2px rgba(128,128,128,.75);white-space:nowrap;'>${check ? "<i class='pi pi-check' style='font-size:12px;margin-right:5px;'></i>" : ""}${name}</span>"
 }
 
-private String pickedColorsHtml(List picked) {
-    if( !picked ) return hintHtml("Turn on the colors to use. They're used in the order shown.");
-    "<div style='font-size:14px;line-height:2;'><span class='font-semibold'>Picked (${picked.size()}):</span> " +
-        picked.collect{ "<span style='margin-right:8px;'>${colorChipHtml(it, false)}</span>" }.join("") + "</div>"
+private String pickedColorsHtml(List picked, List custom = []) {
+    if( !picked && !custom ) return hintHtml("Turn on the colors to use. They're used in the order shown.");
+    def chips = picked.collect{ colorChipHtml(it, false) } + custom.collect{ colorChipHtml(it.toUpperCase(), false, it) };
+    "<div style='font-size:14px;line-height:2;'><span class='font-semibold'>Colors (${chips.size()}):</span> " +
+        chips.collect{ "<span style='margin-right:8px;'>${it}</span>" }.join("") + "</div>"
 }
 
 // #endregion
@@ -2334,7 +2347,7 @@ private static LocalDate roshHashanahForYear(int year) {
 
 // #region Light selection, restore and holiday switch
 
-@Field static final String APP_VERSION = "1.0.17";
+@Field static final String APP_VERSION = "1.0.18";
 @Field static final String APP_NAME = "Holiday Lighting Plus";
 @Field static final String DOCS_URL = "https://github.com/jdthomas24/Hubitat-Apps-Drivers/tree/main/Holiday%20Lighting%20Plus";
 @Field static final String PAYPAL_URL = "https://www.paypal.com/paypalme/jdthomas24?locale.x=en_US&country.x=US";

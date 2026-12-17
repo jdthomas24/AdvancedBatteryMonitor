@@ -1,14 +1,15 @@
-**Release: Holiday Lighting Plus v1.0.17**
-Unfinished times are flagged, and the holiday page is tidier.
+**Release: Holiday Lighting Plus v1.0.18**
+The color grid stays closed until you need it.
 
 **Problem:**
-- If From or Until was set to "A specific time" without a time picked, the status card was green but said "times not set", and the holiday would never turn on.
-- The optional name sat in the middle of step 1.
+- All 29 color switches showed on every holiday page, even after the colors were picked, which made the page long.
 
 **The Fix:**
-- A holiday whose From or Until isn't finished uses the default times (Sunset to 11:00 PM unless you changed them) until you pick the time.
-- The status card turns yellow and says which time to finish.
-- For built-in holidays the optional name is now at the bottom under **Rename or remove**. Your own holidays still ask for a name in step 1.
+- Step 3 shows your colors as chips, custom colors included, with a **Change colors** button.
+- **Change colors** opens the color switches and the custom color box. **Done picking colors** closes them.
+- A holiday with no colors yet opens with the switches showing.
+- The color switches start closed each time you open a holiday.
+- The **Your colors** swatches are replaced by the chips.
 
 **Action needed:**
 - Update through HPM.
