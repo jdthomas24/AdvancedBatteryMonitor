@@ -1,5 +1,5 @@
 /*
-    Holiday Lighting Plus  v1.0.14
+    Holiday Lighting Plus  v1.0.15
     Based on Holiday Lighting by Mike Bishop (https://github.com/MikeBishop/hubitat-holiday)
     Copyright (c) 2022 Mike Bishop. MIT License, see LICENSE in this folder.
     Changes copyright (c) 2026 jdthomas24, same license.
@@ -155,8 +155,9 @@ Map mainPage() {
 
 Map holidayDefinitions() {
     dynamicPage(name: "holidayDefinitions", title: "Holiday schedule") {
-        section(title: "<b>When holiday lights show</b>") {
-            paragraph rawHtml: true, pageCss() + hintHtml("Applies to every holiday. If two holidays overlap, the shorter one wins.")
+        section(title: "<b>Default times</b>") {
+            paragraph rawHtml: true, pageCss() + hintHtml("New holidays start with these times (Sunset to 11:00 PM if not set). " +
+                "Each holiday can change its own in step 2. If two holidays overlap, the shorter one wins.")
             timeRow("holiday", "Start", "From");
             timeRow("holiday", "Stop", "Until");
             modesToggle("holiday", "Also show during certain modes, any time of day");
@@ -164,7 +165,7 @@ Map holidayDefinitions() {
         section(title: "<b>Colors</b>") {
             input "frequency", "enum", title: "Default color change speed", options: FREQ_OPTIONS,
                 defaultValue: DEFAULT_FREQ, width: 6
-            paragraph rawHtml: true, hintHtml("For holidays that shuffle or step through colors. Each holiday can set its own speed in step 3."), width: 6
+            paragraph rawHtml: true, hintHtml("How long each color stays for holidays that shuffle or step through colors. Each holiday can set its own in step 3."), width: 6
         }
         if( app.getInstallationState() == "COMPLETE" ) {
             section(title: "<b>Add holidays from a list</b>", sectionClass: "app-ui-links") {
@@ -260,12 +261,8 @@ Map holidayPage(params) {
             }
         }
         section(title: stepTitle(2, "When it shows")) {
-            input k("holidayTimeMode"), "enum", title: "Times", width: 6, submitOnChange: true, defaultValue: "app",
-                options: ["app": "Same as the app (${appScheduleText()})", "own": "Its own times"]
-            if( hs(id, "holidayTimeMode") == "own" ) {
-                timeRow(k("holiday"), "Start", "From");
-                timeRow(k("holiday"), "Stop", "Until");
-            }
+            hTimeRow(id, "Start", "From");
+            hTimeRow(id, "Stop", "Until");
         }
         section(title: stepTitle(3, "Colors")) {
             def picked = (WARM_COLORS + COOL_COLORS).findAll{ hs(id, colorKey(it)) == true };
@@ -277,20 +274,23 @@ Map holidayPage(params) {
                 submitOnChange: true, width: 6
             paragraph rawHtml: true, "<div class='font-semibold mb-1'>Your colors</div>" +
                 (colors ? swatchesHtml(colors) : hintHtml("Pick at least one color, then tap Update.")), width: 6
-            input k("holidayRotation"), "enum", title: "How the colors change", width: 6, submitOnChange: true, defaultValue: STATIC,
+            def moving = (hs(id, "holidayRotation") ?: STATIC) != STATIC;
+            input k("holidayRotation"), "enum", title: "How the colors change", width: 4, submitOnChange: true, defaultValue: STATIC,
                 options: [(STATIC): "They don't, set once", (RANDOM): "Shuffle them", (SEQUENTIAL): "Step through in order"]
+            if( moving ) {
+                input k("holidayFrequency"), "enum", title: "Next color every", width: 4, submitOnChange: true,
+                    options: [(FREQ_DEFAULT): "Default (${defaultFrequencyText()})"] + FREQ_OPTIONS.collectEntries{ [(it.key.toString()): it.value] },
+                    defaultValue: FREQ_DEFAULT
+                input k("holidayFade"), "enum", title: "Blend each change over", width: 4, submitOnChange: true,
+                    options: FADE_OPTIONS, defaultValue: DEFAULT_FADE
+            }
             input k("holidayAlignment"), "bool", title: "Mix the colors across the lights (off: all lights the same color)",
                 width: 6, defaultValue: true, submitOnChange: true
-            if( (hs(id, "holidayRotation") ?: STATIC) != STATIC ) {
-                input k("holidayFrequency"), "enum", title: "Change every", width: 6, submitOnChange: true,
-                    options: [(FREQ_DEFAULT): "App default (${defaultFrequencyText()})"] + FREQ_OPTIONS.collectEntries{ [(it.key.toString()): it.value] },
-                    defaultValue: FREQ_DEFAULT
-                input k("holidayFade"), "enum", title: "Fade between colors", width: 6, submitOnChange: true,
-                    options: FADE_OPTIONS, defaultValue: DEFAULT_FADE
+            if( moving ) {
                 input k("holidayStagger"), "bool", title: "Change the lights one at a time instead of all together",
                     width: 6, defaultValue: false, submitOnChange: true
-                paragraph rawHtml: true, hintHtml("Colors are set right away when the holiday starts or you tap Test, then fade on each change. " +
-                    "Fading works with bulbs whose driver supports a transition time; others switch instantly."), width: 6
+                paragraph rawHtml: true, hintHtml("<b>Next color every</b> is how long each color stays. <b>Blend each change over</b> is how long " +
+                    "one color takes to turn into the next (bulbs whose driver can't blend switch instantly). Colors are set right away when the holiday starts or you tap Test.")
             }
         }
         section(title: stepTitle(4, "Lights & switches")) {
@@ -404,6 +404,22 @@ private void hDateInputs(id, String date) {
     }
 }
 
+// From/Until for one holiday. Until it's changed, it shows the default times (Holiday schedule).
+private void hTimeRow(id, String which, String label) {
+    def base = "holiday${which}Time";
+    def key = hk(id, base);
+    def own = hs(id, base) != null;
+    def cur = own ? hs(id, base) : tval(base, -1);
+    input key, "enum", title: label, options: TIME_OPTIONS, submitOnChange: true, width: 3, defaultValue: tval(base, -1)
+    if( cur == CUSTOM ) {
+        input "${key}Custom", "time", title: "Time", width: 3, submitOnChange: true, defaultValue: own ? null : tval("${base}Custom", -1)
+    }
+    else {
+        input "${key}Offset", "number", title: "Offset in minutes (- for before)", range: "-240..240", width: 3, submitOnChange: true,
+            defaultValue: own ? 0 : (tval("${base}Offset", -1) ?: 0)
+    }
+}
+
 private String hStatusHtml(id) {
     if( !hOn(id) ) return messageHtml("info", "pi pi-power-off", "Turned off. It won't show until you turn it back on.");
     if( !hValid(id) ) return messageHtml("warn", "fa-solid fa-exclamation-triangle", "Pick a holiday or set a date in step 1.");
@@ -412,28 +428,9 @@ private String hStatusHtml(id) {
     def fmt = DateTimeFormatter.ofPattern("EEE, MMM d, yyyy");
     def when = iso ? (iso[0] == iso[1] ? LocalDate.parse(iso[0]).format(fmt) :
         "${LocalDate.parse(iso[0]).format(fmt)} to ${LocalDate.parse(iso[1]).format(fmt)}") : "";
-    def own = hTimeSettings(id) != null;
-    def times = own ? (hOwnTimesText(id) ?: "set its times in step 2") : appScheduleText();
+    def times = holidayTimesText(id);
     return messageHtml("success", "pi pi-calendar", "<b>${hDescribe(id)}</b>" +
         (when ? "<div class='mt-1' style='font-size:14px;'>Next: ${when} &middot; ${times}</div>" : ""));
-}
-
-private String hOwnTimesText(id) {
-    def t = { w ->
-        def v = hs(id, "holiday${w}Time");
-        if( !v ) return null;
-        if( v == CUSTOM ) {
-            def custom = hs(id, "holiday${w}TimeCustom");
-            if( !custom ) return null;
-            def f = new SimpleDateFormat("h:mm a");
-            f.setTimeZone(location.timeZone);
-            return f.format(timeToday(custom, location.timeZone));
-        }
-        def off = (hs(id, "holiday${w}TimeOffset") ?: 0) as Integer;
-        return TIME_OPTIONS[v] + (off ? " ${off > 0 ? "+" : ""}${off} min" : "");
-    };
-    def a = t("Start"), b = t("Stop");
-    return a && b ? "${a} to ${b}" : null;
 }
 
 Map pageImport() {
@@ -609,16 +606,12 @@ private String overviewHtml(Boolean installed, List holidays) {
         (tone, icon, title, summary) = ["warn", "fa-solid fa-exclamation-triangle", "Add a holiday",
             installed ? "Add one below, or add a whole list from Holiday schedule" : "Tap Done once, then add holidays"];
     }
-    else if( !settings["holidayStartTime"] || !settings["holidayStopTime"] ) {
-        (tone, icon, title, summary) = ["warn", "fa-solid fa-exclamation-triangle", "Set the holiday schedule",
-            "Pick when holiday lights show in Holiday schedule"];
-    }
     else if( appIsSuspended() ) {
         (tone, icon, title, summary) = ["warn", "pi pi-pause-circle", "Paused", "The pause switch or variable is on, so the lights aren't changed"];
     }
     else if( active ) {
         def showing = state.lightsActive && duringHolidayPeriod() && holidayGateOpen() && state.currentHoliday == active.id;
-        def why = !duringHolidayPeriod() ? "Shows ${holidayScheduleTimes() ?: "during the holiday schedule"}" : (!holidayGateOpen() ? "Waiting for the holiday switch" : "Starting");
+        def why = !duringHolidayPeriod() ? "Shows ${holidayTimesText(active.id)}" : (!holidayGateOpen() ? "Waiting for the holiday switch" : "Starting");
         (tone, icon, title, summary) = ["success", showing ? "pi pi-check-circle" : "pi pi-calendar",
             showing ? "Showing ${active.name}" : "${active.name} today",
             (showing ? "Through ${active.end}" : why) + " &middot; ${countText(lights, 'light')}"];
@@ -657,10 +650,7 @@ private String timeText(String pre) {
     return TIME_OPTIONS[v] + (off ? " ${off > 0 ? "+" : ""}${off} min" : "");
 }
 
-private String holidayScheduleTimes() {
-    def a = timeText("holidayStart"), b = timeText("holidayStop");
-    return a && b ? "${a} to ${b}" : null;
-}
+private String holidayScheduleTimes() { holidayTimesText(-1) }
 
 private String holidayScheduleSummary() {
     def times = holidayScheduleTimes();
@@ -818,8 +808,9 @@ private List tipsTopics() {
             "<b>Turned off</b> group. <b>Holiday schedule</b> can turn several off or on at once.</li>" +
             "<li>To remove one, open it and tap <b>Remove this holiday</b> at the bottom. To remove several, use <b>Remove holidays</b> in Holiday schedule.</li></ul>"],
         [id: "schedule", label: "Holiday schedule", title: "When holiday lights show", group: "Holidays", icon: "pi-clock", body:
-            "<p>This is the default for every holiday. Use sunrise or sunset with an offset (for example Sunset -15 minutes), or a set time. " +
-            "A holiday can have <b>its own times</b> instead, set in its step 2, like Christmas morning 8:00 to 10:00 AM.</p>" +
+            "<p>Each holiday has its own <b>From</b> and <b>Until</b> in step 2, like Christmas morning 8:00 to 10:00 AM. " +
+            "Use sunrise or sunset with an offset (for example Sunset -15 minutes), or a set time.</p>" +
+            "<p>A holiday you haven't changed uses the <b>Default times</b> in Holiday schedule, or Sunset to 11:00 PM.</p>" +
             "<p>A schedule that runs past midnight (Sunset to 1:00 AM) keeps going into the next morning on the holiday's last night.</p>" +
             "<p><b>Modes:</b> turn on <b>Also show during certain modes</b> to show holiday lights in those modes at any time of day, even outside the times.</p>"],
         [id: "dates", label: "Holiday dates", title: "Setting a holiday's dates", group: "Holidays", icon: "pi-calendar", body:
@@ -1061,6 +1052,7 @@ void initialize() {
     migrateLightSlots();
     migrateChildHolidays();
     migrateColorPicks();
+    migrateTimeMode();
     if( app.label != APP_NAME ) app.updateLabel(APP_NAME);
     if( settings["thisName"] != null ) app.removeSetting("thisName");
     ["holidayIndices", "nextHolidayIndex", "colorIndices", "nextColorIndices", "imported", "editingHolidayIndex", "appType"].each{ state.remove(it) };
@@ -1789,12 +1781,55 @@ private LocalDateTime getNextLocalTime(prefix) {
 // A setting for the holiday schedule, from the holiday's own times when it has them. ctx is a holiday id
 // (null means the holiday in context: showing now or next up).
 private tval(String key, ctx = null) {
-    if( key.startsWith("holidayStart") || key.startsWith("holidayStop") ) {
-        def h = holidayChild(ctx != null ? ctx : state.timeContext);
-        def o = h != null ? hTimeSettings(h) : null;
-        if( o != null ) return o[key];
+    def group = key.startsWith("holidayStart") ? "holidayStart" : (key.startsWith("holidayStop") ? "holidayStop" : null);
+    if( group == null ) return settings[key];
+    def h = holidayChild(ctx != null ? ctx : state.timeContext);
+    if( h != null && hs(h, "${group}Time") ) return hs(h, key);
+    if( settings["${group}Time"] ) return settings[key];
+    switch( key ) {
+        case "holidayStartTime": return SUNSET;
+        case "holidayStopTime": return CUSTOM;
+        case "holidayStopTimeCustom": return defaultStopTime();
+        default: return null;
     }
-    return settings[key];
+}
+
+// 11:00 PM today, in the hub's time format.
+private String defaultStopTime() {
+    def f = new SimpleDateFormat("yyyy-MM-dd'T'23:00:00.000Z");
+    f.setTimeZone(location.timeZone);
+    return f.format(new Date());
+}
+
+// "Sunset -15 min to 11:00 PM" for a holiday (or -1 for the default schedule).
+private String holidayTimesText(ctx) {
+    def t = { String pre ->
+        def v = tval("${pre}Time", ctx);
+        if( !v ) return null;
+        if( v == CUSTOM ) {
+            def custom = tval("${pre}TimeCustom", ctx);
+            if( !custom ) return null;
+            def f = new SimpleDateFormat("h:mm a");
+            f.setTimeZone(location.timeZone);
+            return f.format(timeToday(custom, location.timeZone));
+        }
+        def off = (tval("${pre}TimeOffset", ctx) ?: 0) as Integer;
+        return TIME_OPTIONS[v] + (off ? " ${off > 0 ? "+" : ""}${off} min" : "");
+    };
+    def a = t("holidayStart"), b = t("holidayStop");
+    return a && b ? "${a} to ${b}" : "times not set";
+}
+
+// v1.0.14 and earlier: "Same as the app" holidays drop any leftover own times; the choice itself goes away.
+private void migrateTimeMode() {
+    hIds().each { id ->
+        def m = hs(id, "holidayTimeMode");
+        if( m == null ) return;
+        if( m != "own" ) {
+            ["Start", "Stop"].each{ w -> ["", "Custom", "Offset"].each{ x -> app.removeSetting(hk(id, "holiday${w}Time${x}")) } };
+        }
+        app.removeSetting(hk(id, "holidayTimeMode"));
+    };
 }
 
 private LocalTime getLocalTime(prefix, ctx = null) {
@@ -1901,13 +1936,6 @@ Map hDisplay(id) {
 }
 
 // Own start and stop settings (keys match the app's), or null to use the app schedule.
-private Map hTimeSettings(id) {
-    if( hs(id, "holidayTimeMode") != "own" ) return null;
-    return ["Start", "Stop"].collectEntries{ w ->
-        ["holiday${w}Time", "holiday${w}TimeCustom", "holiday${w}TimeOffset"].collectEntries{ k -> [(k.toString()): hs(id, k.toString())] }
-    };
-}
-
 private List hLightIds(id) {
     if( hs(id, "holidayLightsMode") != "some" ) return null;
     def list = hList(hs(id, "holidayLightIds"));
@@ -1974,7 +2002,7 @@ private String hSummary(id, Map entry) {
     if( !hValid(id) ) return "Not set up yet";
     if( !hColorMaps(id) ) return "Pick colors";
     def when = entry ? (entry.start == entry.end ? entry.start : "${entry.start} to ${entry.end}") : hDescribe(id);
-    return (entry?.active ? "Today, " : "") + when;
+    return (entry?.active ? "Today, " : "") + when + " \u00B7 " + holidayTimesText(id);
 }
 
 // Called by "Add holidays from a list". They start turned off; turn on the ones you want. Not shown on the page being built, so settings save directly.
@@ -2101,7 +2129,7 @@ private unarray(thing) {
 @Field static final String MODE_CUSTOM = "custom";
 @Field static final String FREQ_DEFAULT = "default";
 @Field static final String DEFAULT_FADE = "2";
-@Field static final Map FADE_OPTIONS = ["0": "No fade, switch instantly", "1": "1 second", "2": "2 seconds", "3": "3 seconds",
+@Field static final Map FADE_OPTIONS = ["0": "No blend, switch instantly", "1": "1 second", "2": "2 seconds", "3": "3 seconds",
     "5": "5 seconds", "10": "10 seconds"];
 
 @Field static final Map PRESETS = [
@@ -2281,7 +2309,7 @@ private static LocalDate roshHashanahForYear(int year) {
 
 // #region Light selection, restore and holiday switch
 
-@Field static final String APP_VERSION = "1.0.14";
+@Field static final String APP_VERSION = "1.0.15";
 @Field static final String APP_NAME = "Holiday Lighting Plus";
 @Field static final String DOCS_URL = "https://github.com/jdthomas24/Hubitat-Apps-Drivers/tree/main/Holiday%20Lighting%20Plus";
 @Field static final String PAYPAL_URL = "https://www.paypal.com/paypalme/jdthomas24?locale.x=en_US&country.x=US";
@@ -2295,7 +2323,7 @@ private String holidayFrequency() { (frequency ?: DEFAULT_FREQ).toString() }
 // Used by the holiday pages.
 Map lightChoices() { lightDevices().collectEntries{ [(it.id.toString()): it.displayName] } }
 String appSwitchNames() { (switchesForHoliday ?: [])*.displayName.join(", ") }
-String appScheduleText() { holidayScheduleTimes() ?: "not set yet" }
+String appScheduleText() { holidayScheduleTimes() }
 
 // Shown in each holiday's "Change every" list.
 String defaultFrequencyText() { FREQ_OPTIONS.find{ it.key.toString() == holidayFrequency() }?.value ?: "5 minutes" }
