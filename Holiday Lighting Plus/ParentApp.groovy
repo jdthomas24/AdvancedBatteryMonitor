@@ -1,5 +1,5 @@
 /*
-    Holiday Lighting Plus  v1.0.11
+    Holiday Lighting Plus  v1.0.12
     Based on Holiday Lighting by Mike Bishop (https://github.com/MikeBishop/hubitat-holiday)
     Copyright (c) 2022 Mike Bishop. MIT License, see LICENSE in this folder.
     Changes copyright (c) 2026 jdthomas24, same license.
@@ -284,8 +284,12 @@ Map holidayPage(params) {
                 input k("holidayFrequency"), "enum", title: "Change every", width: 6, submitOnChange: true,
                     options: [(FREQ_DEFAULT): "App default (${defaultFrequencyText()})"] + FREQ_OPTIONS.collectEntries{ [(it.key.toString()): it.value] },
                     defaultValue: FREQ_DEFAULT
+                input k("holidayFade"), "enum", title: "Fade between colors", width: 6, submitOnChange: true,
+                    options: FADE_OPTIONS, defaultValue: DEFAULT_FADE
                 input k("holidayStagger"), "bool", title: "Change the lights one at a time instead of all together",
                     width: 6, defaultValue: false, submitOnChange: true
+                paragraph rawHtml: true, hintHtml("Colors are set right away when the holiday starts or you tap Test, then fade on each change. " +
+                    "Fading works with bulbs whose driver supports a transition time; others switch instantly."), width: 6
             }
         }
         section(title: stepTitle(4, "Lights & switches")) {
@@ -1205,7 +1209,14 @@ private conditionalLightUpdate() {
         markActive(devs);
         def ids = devs*.id*.toString();
         def keys = state.deviceIndices.collect{ "device${it}" }.findAll{ settings[it] && settings[it].id.toString() in ids };
-        doLightUpdate(keys, hColorMaps(child), hDisplay(child));
+        // The first update sets every light at once with no fade; later ones fade and stagger as set.
+        def display = hDisplay(child);
+        if( state.freshStart ) {
+            display.stagger = false;
+            display.fade = 0;
+            state.remove("freshStart");
+        }
+        doLightUpdate(keys, hColorMaps(child), display);
     }
 }
 
@@ -1524,6 +1535,7 @@ void startHolidayDisplay() {
     def child = holidayChild(state.currentHoliday);
     if( child == null ) return;
     def display = hDisplay(child);
+    state.freshStart = true;
     scheduleHandler("conditionalLightUpdate", display.frequency ?: holidayFrequency(),
         display.rotation != STATIC && hColorMaps(child).size() > 1 && !state.test);
 }
@@ -1862,7 +1874,8 @@ Map hDisplay(id) {
         alignment: hs(id, "holidayAlignment") == null ? true : hs(id, "holidayAlignment"),
         rotation: hs(id, "holidayRotation") ?: STATIC,
         stagger: hs(id, "holidayStagger") ?: false,
-        frequency: f && f != FREQ_DEFAULT ? f.toString() : null
+        frequency: f && f != FREQ_DEFAULT ? f.toString() : null,
+        fade: (hs(id, "holidayFade") ?: DEFAULT_FADE) as BigDecimal
     ];
 }
 
@@ -2066,6 +2079,9 @@ private unarray(thing) {
 @Field static final String MODE_PRESET = "preset";
 @Field static final String MODE_CUSTOM = "custom";
 @Field static final String FREQ_DEFAULT = "default";
+@Field static final String DEFAULT_FADE = "2";
+@Field static final Map FADE_OPTIONS = ["0": "No fade, switch instantly", "1": "1 second", "2": "2 seconds", "3": "3 seconds",
+    "5": "5 seconds", "10": "10 seconds"];
 
 @Field static final Map PRESETS = [
     newYearsDay:     [name: "New Year's Day", end: [t: "fixed", m: "JANUARY", d: 1], colors: ["White", "Amber"], pattern: "random"],
@@ -2244,7 +2260,7 @@ private static LocalDate roshHashanahForYear(int year) {
 
 // #region Light selection, restore and holiday switch
 
-@Field static final String APP_VERSION = "1.0.11";
+@Field static final String APP_VERSION = "1.0.12";
 @Field static final String APP_NAME = "Holiday Lighting Plus";
 @Field static final String DOCS_URL = "https://github.com/jdthomas24/Hubitat-Apps-Drivers/tree/main/Holiday%20Lighting%20Plus";
 @Field static final String PAYPAL_URL = "https://www.paypal.com/paypalme/jdthomas24?locale.x=en_US&country.x=US";
@@ -2459,6 +2475,7 @@ private doLightUpdate(List devices, List colorList, Map display) {
     devices = display.alignment ? devices.collect{ [it] } : [devices];
     def colors = getColors(colorList, devices.size(), display.rotation);
     if( !colors ) return;
+    if( display.fade != null ) colors = colors.collect{ it + [rate: display.fade] };
     def multi = colorList.size() > 1;
     def delays = multi ? generateDelays(display.stagger, devices.size()) : (0..<devices.size()).collect{ 0 };
     [devices, colors, delays].transpose().collectMany{
