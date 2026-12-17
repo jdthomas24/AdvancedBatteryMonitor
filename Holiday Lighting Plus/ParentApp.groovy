@@ -1,5 +1,5 @@
 /*
-    Holiday Lighting Plus  v1.0.19
+    Holiday Lighting Plus  v1.0.20
     Based on Holiday Lighting by Mike Bishop (https://github.com/MikeBishop/hubitat-holiday)
     Copyright (c) 2022 Mike Bishop. MIT License, see LICENSE in this folder.
     Changes copyright (c) 2026 jdthomas24, same license.
@@ -245,7 +245,7 @@ Map holidayPage(params) {
             input k("holidayMode"), "enum", title: "Type", width: 3, submitOnChange: true, defaultValue: MODE_PRESET,
                 options: [(MODE_PRESET): "Built-in holiday", (MODE_CUSTOM): "My own date"]
             if( hMode(id) == MODE_PRESET ) {
-                input k("holidayPresetKey"), "enum", title: "Holiday (dates worked out every year)", options: presetOptions(), submitOnChange: true, width: 5
+                input k("holidayPresetKey"), "enum", title: "Holiday (dates worked out every year)", options: presetOptions(), submitOnChange: true, width: 6
             }
             else {
                 input k("holidayName"), "text", title: "Name", required: true, submitOnChange: true, width: 4
@@ -312,7 +312,7 @@ Map holidayPage(params) {
                 input k("holidayLightIds"), "enum", title: "Which lights", options: choices, multiple: true,
                     submitOnChange: true, width: 3
             }
-            input k("holidaySwitchMode"), "enum", title: "Also turn on", width: 3, submitOnChange: true, defaultValue: "app",
+            input k("holidaySwitchMode"), "enum", title: "Also turn on", width: 5, submitOnChange: true, defaultValue: "app",
                 options: ["app": appSwitches ? "App's switches (${appSwitches})" : "App's switches (none)",
                           "own": "Other switches", "none": "No switches"]
             if( ownSw ) {
@@ -327,7 +327,7 @@ Map holidayPage(params) {
             paragraph rawHtml: true, state.testNote ?: hintHtml("Shows this holiday for a minute, then puts the lights and switches back the way they were, even with Restore lights off."), width: 8
             state.remove("testNote");
         }
-        section(title: hMode(id) == MODE_PRESET ? "<b>Rename or remove</b>" : "<b>Remove</b>") {
+        section(title: "<div style='${sectionRule()}'><b>${hMode(id) == MODE_PRESET ? "Rename or remove" : "Remove"}</b></div>") {
             if( hMode(id) == MODE_PRESET ) {
                 input k("holidayName"), "text", title: "Name shown in the list (optional)", submitOnChange: true, width: 8
             }
@@ -382,11 +382,18 @@ void appButtonHandler(String btn) {
 }
 
 // Section title with a numbered step pill, so it's clear which step you're on.
+// Divider line above each section: a dimmed accent color (gray where the browser can't mix colors).
+private String sectionRule() {
+    "border-top:3px solid rgba(128,128,128,.5);border-top:3px solid color-mix(in srgb, var(--primary-color, #1565c0) 60%, transparent);" +
+    "padding-top:16px;margin-top:8px;"
+}
+
 private String stepTitle(Integer n, String text, String sub = null) {
-    "<span style='display:inline-block;padding:2px 10px;margin-right:8px;border-radius:999px;font-size:12px;font-weight:600;" +
+    "<div style='${sectionRule()}'><span style='display:inline-block;padding:2px 10px;margin-right:8px;border-radius:999px;font-size:12px;font-weight:600;" +
     "letter-spacing:.03em;vertical-align:middle;background:var(--primary-color, #1565c0);color:var(--primary-color-text, #fff);'>STEP ${n}</span>" +
     "<b style='vertical-align:middle;'>${text}</b>" +
-    (sub ? "<span class='text-color-secondary' style='vertical-align:middle;font-size:14px;font-weight:400;margin-left:10px;'>${sub}</span>" : "")
+    (sub ? "<span class='text-color-secondary' style='vertical-align:middle;font-size:14px;font-weight:400;margin-left:10px;'>${sub}</span>" : "") +
+    "</div>"
 }
 
 private void hDateInputs(id, String date) {
@@ -2351,7 +2358,7 @@ private static LocalDate roshHashanahForYear(int year) {
 
 // #region Light selection, restore and holiday switch
 
-@Field static final String APP_VERSION = "1.0.19";
+@Field static final String APP_VERSION = "1.0.20";
 @Field static final String APP_NAME = "Holiday Lighting Plus";
 @Field static final String DOCS_URL = "https://github.com/jdthomas24/Hubitat-Apps-Drivers/tree/main/Holiday%20Lighting%20Plus";
 @Field static final String PAYPAL_URL = "https://www.paypal.com/paypalme/jdthomas24?locale.x=en_US&country.x=US";
