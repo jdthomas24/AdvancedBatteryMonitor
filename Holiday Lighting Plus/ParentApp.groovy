@@ -1,5 +1,5 @@
 /*
-    Holiday Lighting Plus  v1.0.15
+    Holiday Lighting Plus  v1.0.16
     Based on Holiday Lighting by Mike Bishop (https://github.com/MikeBishop/hubitat-holiday)
     Copyright (c) 2022 Mike Bishop. MIT License, see LICENSE in this folder.
     Changes copyright (c) 2026 jdthomas24, same license.
@@ -330,7 +330,8 @@ void appButtonHandler(String btn) {
     switch( btn ) {
         case "hTest":
             if( id != null && hColorMaps(id) ) {
-                state.testNote = messageHtml("info", "pi pi-play", "Testing on the lights for 60 seconds.");
+                state.testNote = messageHtml("info", "pi pi-play", "Testing on the lights for 60 seconds" +
+                    (hDisplay(id).rotation != STATIC && hColorMaps(id).size() > 1 ? ". Colors change every 10 seconds so you can see the blend." : "."));
                 testHoliday(id);
             }
             else {
@@ -1154,9 +1155,6 @@ void testHoliday(holidayId) {
     state.testRestore = true;
     turnOffIllumination();
     beginHolidayPeriod();
-    if( hDisplay(child).rotation != STATIC ) {
-        [15, 30, 45].each { runIn(it, "conditionalLightUpdate", [overwrite: false]) };
-    }
     runIn(60, "beginStateMachine");
 }
 
@@ -1224,6 +1222,7 @@ private conditionalLightUpdate() {
         def keys = state.deviceIndices.collect{ "device${it}" }.findAll{ settings[it] && settings[it].id.toString() in ids };
         // The first update sets every light at once with no fade; later ones fade and stagger as set.
         def display = hDisplay(child);
+        if( state.test ) display.stagger = false;
         if( state.freshStart ) {
             display.stagger = false;
             display.fade = 0;
@@ -1371,7 +1370,11 @@ private determineNextLightMode(event = null) {
                 state.lightsActive = true;
                 if( wait > 0 ) {
                     debug("Switches turned on; waiting ${wait}s for lights to power up");
+                    state.powerUpUntil = now() + wait * 1000;
                     runIn(wait, "startHolidayDisplay");
+                }
+                else if( state.powerUpUntil && now() < state.powerUpUntil ) {
+                    debug("Lights still powering up; colors start when the wait ends");
                 }
                 else {
                     startHolidayDisplay();
@@ -1548,9 +1551,17 @@ void startHolidayDisplay() {
     def child = holidayChild(state.currentHoliday);
     if( child == null ) return;
     def display = hDisplay(child);
+    state.remove("powerUpUntil");
     state.freshStart = true;
-    scheduleHandler("conditionalLightUpdate", display.frequency ?: holidayFrequency(),
-        display.rotation != STATIC && hColorMaps(child).size() > 1 && !state.test);
+    def moving = display.rotation != STATIC && hColorMaps(child).size() > 1;
+    scheduleHandler("conditionalLightUpdate", display.frequency ?: holidayFrequency(), moving && !state.test);
+    // A test shows the changes every 10 seconds, lined up only once the lights are on (after any power-up wait).
+    unschedule("testColorStep");
+    if( state.test && moving ) [10, 20, 30, 40, 50].each { runIn(it, "testColorStep", [overwrite: false]) };
+}
+
+void testColorStep() {
+    if( state.test ) conditionalLightUpdate();
 }
 
 // Turns on this holiday's switches (the app's, its own, or none). True if any were off.
@@ -2309,7 +2320,7 @@ private static LocalDate roshHashanahForYear(int year) {
 
 // #region Light selection, restore and holiday switch
 
-@Field static final String APP_VERSION = "1.0.15";
+@Field static final String APP_VERSION = "1.0.16";
 @Field static final String APP_NAME = "Holiday Lighting Plus";
 @Field static final String DOCS_URL = "https://github.com/jdthomas24/Hubitat-Apps-Drivers/tree/main/Holiday%20Lighting%20Plus";
 @Field static final String PAYPAL_URL = "https://www.paypal.com/paypalme/jdthomas24?locale.x=en_US&country.x=US";

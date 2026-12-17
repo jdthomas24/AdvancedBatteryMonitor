@@ -1,19 +1,19 @@
-**Release: Holiday Lighting Plus v1.0.15**
-Times live on each holiday, and the color timing settings are easier to tell apart.
+**Release: Holiday Lighting Plus v1.0.16**
+Test shows the colors changing.
 
 **Problem:**
-- A holiday's times were on a separate page. Step 2 only offered "Same as the app (not set yet)" until you set them there.
-- "Change every" and "Fade between colors" sounded alike and were laid out out of line with each other.
+- During Test the lights got their first colors but didn't change after that.
+- When a switch powers the lights, the 5-second power-up wait canceled the color changes Test had scheduled.
+- With "Change the lights one at a time" on, each change was spread over a minute, so most of it landed after the test ended.
 
 **The Fix:**
-- Step 2 has the holiday's **From** and **Until** right on its page. A holiday you haven't changed uses the default times, which are Sunset to 11:00 PM unless you set others.
-- **Holiday schedule** now holds **Default times** for new holidays.
-- The holiday list on the main page shows each holiday's times next to its date.
-- In step 3, **How the colors change**, **Next color every** and **Blend each change over** sit side by side, with a short note on the difference. The two switches are on the row below.
-- No more "Set the holiday schedule" warning. Holidays work with the default times.
+- Test schedules its color changes after the lights are powered up, every 10 seconds for the rest of the minute.
+- Colors are no longer sent before the power-up wait ends.
+- During Test all lights change together, so you can see the blend.
+- The Test message says how often the colors will change.
 
 **Action needed:**
-- Update through HPM. Holidays that had their own times keep them. The rest keep using the default times.
+- Update through HPM.
 
 ---
 
