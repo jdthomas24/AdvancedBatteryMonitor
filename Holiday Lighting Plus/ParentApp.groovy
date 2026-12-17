@@ -1,5 +1,5 @@
 /*
-    Holiday Lighting Plus  v1.0.8
+    Holiday Lighting Plus  v1.0.9
     Based on Holiday Lighting by Mike Bishop (https://github.com/MikeBishop/hubitat-holiday)
     Copyright (c) 2022 Mike Bishop. MIT License, see LICENSE in this folder.
     Changes copyright (c) 2026 jdthomas24, same license.
@@ -115,14 +115,9 @@ Map mainPage() {
         section(title: "<b>Holidays</b>", sectionClass: "app-ui-links") {
             if( installed ) {
                 def byId = holidays.collectEntries{ [(it.id): it] };
-                (holidays*.id + (hIds() - holidays*.id)).each { id ->
-                    href name: "hol${id}", page: "holidayPage", params: [id: id.toString()], width: 6,
-                        title: "<i class='pi pi-calendar mr-2' aria-hidden='true'></i>${hName(id) ?: "New holiday"}",
-                        description: hSummary(id, byId[id])
-                }
-                href name: "addHoliday", page: "holidayPage", params: [id: "new", token: ((state.hNext ?: 1) as Integer).toString()], width: 6,
-                    title: "<i class='fa-regular fa-plus mr-2' aria-hidden='true'></i>Add a holiday",
-                    description: "A built-in holiday or your own date"
+                (holidays*.id + (hIds().findAll{ hOn(it) } - holidays*.id)).each { id -> holidayHref(id, byId[id]) }
+                href name: "addHoliday", page: "holidayPage", params: [id: "new", token: ((state.hNext ?: 1) as Integer).toString()], width: 4,
+                    title: "<i class='fa-regular fa-plus mr-2' aria-hidden='true'></i>Add a holiday", description: "Built-in or your own"
             }
             else {
                 paragraph rawHtml: true, messageHtml("info", "pi pi-info-circle",
@@ -131,6 +126,12 @@ Map mainPage() {
             href name: "scheduleHref", page: "holidayDefinitions",
                 title: "<i class='pi pi-clock mr-2' aria-hidden='true'></i>Holiday schedule",
                 description: holidayScheduleSummary(), width: 12
+        }
+        def offIds = installed ? hIds().findAll{ !hOn(it) } : [];
+        if( offIds ) {
+            section(title: "<b>Turned off (${offIds.size()})</b>", sectionClass: "app-ui-links", hideable: true, hidden: true) {
+                offIds.sort{ hName(it) ?: "" }.each { id -> holidayHref(id, null) }
+            }
         }
         section(title: "<b>More</b>", sectionClass: "app-ui-links") {
             href name: "illuminationConfigHref", page: "illuminationConfig",
@@ -176,6 +177,27 @@ Map holidayDefinitions() {
                 }
             }
             if( hIds() ) {
+                section(title: "<b>Turn holidays off or on</b>") {
+                    paragraph rawHtml: true, hintHtml("Turned-off holidays stay in the app with their settings but don't show. " +
+                        "They're grouped under Turned off on the main page.")
+                    def onOpts = hIds().findAll{ hOn(it) }.collectEntries{ [(it.toString()): hName(it) ?: "New holiday"] };
+                    def offOpts = hIds().findAll{ !hOn(it) }.collectEntries{ [(it.toString()): hName(it) ?: "New holiday"] };
+                    if( onOpts ) {
+                        input "turnOffHolidays", "enum", title: "Turn off", options: onOpts, multiple: true, submitOnChange: true, width: 6
+                        if( settings["turnOffHolidays"] ) {
+                            input "turnOffSelected", "button", width: 6, inputClass: "app-ui-button",
+                                title: "<i class='pi pi-power-off mr-2' aria-hidden='true'></i>Turn off ${countText(hList(settings["turnOffHolidays"]).size(), 'holiday')}"
+                        }
+                        else paragraph "", width: 6
+                    }
+                    if( offOpts ) {
+                        input "turnOnHolidays", "enum", title: "Turn back on", options: offOpts, multiple: true, submitOnChange: true, width: 6
+                        if( settings["turnOnHolidays"] ) {
+                            input "turnOnSelected", "button", width: 6, inputClass: "app-ui-button",
+                                title: "<i class='pi pi-check mr-2' aria-hidden='true'></i>Turn on ${countText(hList(settings["turnOnHolidays"]).size(), 'holiday')}"
+                        }
+                    }
+                }
                 section(title: "<b>Remove holidays</b>") {
                     input "removeHolidays", "enum", title: "Holidays to remove", multiple: true, submitOnChange: true, width: 6,
                         options: hIds().collectEntries{ [(it.toString()): hName(it) ?: "New holiday"] }
@@ -210,6 +232,8 @@ Map holidayPage(params) {
     dynamicPage(name: "holidayPage", title: hName(id) ?: "New holiday", nextPage: "mainPage") {
         section() {
             paragraph rawHtml: true, pageCss() + hStatusHtml(id)
+            input k("holidayUse"), "bool", title: "Use this holiday (off: it doesn't show and moves to Turned off)",
+                defaultValue: true, submitOnChange: true
         }
         section(title: "<b>1. Which holiday</b>") {
             input k("holidayMode"), "enum", title: "This holiday is", width: 6, submitOnChange: true, defaultValue: MODE_PRESET,
@@ -245,6 +269,7 @@ Map holidayPage(params) {
                 multiple: true, submitOnChange: true, width: 3
             input k("holidayColorsCool"), "enum", title: "Greens, blues & purples", options: colorOptions(COOL_COLORS),
                 multiple: true, submitOnChange: true, width: 3
+            paragraph rawHtml: true, colorPaletteHtml(hList(hs(id, "holidayColorsWarm")) + hList(hs(id, "holidayColorsCool"))), width: 6
             input k("holidayCustomColors"), "text", title: "Custom colors (optional, like #FF8800, #00AAFF)",
                 submitOnChange: true, width: 6
             paragraph rawHtml: true, "<div class='font-semibold mb-1'>Your colors</div>" +
@@ -312,6 +337,14 @@ void appButtonHandler(String btn) {
                 runIn(2, "beginStateMachine");
             }
             break;
+        case "turnOffSelected":
+        case "turnOnSelected":
+            def on = btn == "turnOnSelected";
+            def key = on ? "turnOnHolidays" : "turnOffHolidays";
+            hList(settings[key]).each{ def h = holidayChild(it); if( h != null ) app.updateSetting(hk(h, "holidayUse"), [type: "bool", value: on]) };
+            app.removeSetting(key);
+            runIn(2, "beginStateMachine");
+            break;
         case "removeSelected":
             hList(settings["removeHolidays"]).each{ hRemove(it.toString() as Integer) };
             app.removeSetting("removeHolidays");
@@ -353,6 +386,7 @@ private void hDateInputs(id, String date) {
 }
 
 private String hStatusHtml(id) {
+    if( !hOn(id) ) return messageHtml("info", "pi pi-power-off", "Turned off. It won't show until you turn it back on.");
     if( !hValid(id) ) return messageHtml("warn", "fa-solid fa-exclamation-triangle", "Pick a holiday or set a date in step 1.");
     if( !hColorMaps(id) ) return messageHtml("warn", "fa-solid fa-exclamation-triangle", "Pick at least one color in step 3.");
     def iso = hDatesIso(id);
@@ -717,6 +751,8 @@ private List tipsTopics() {
             "<li>Open <b>Holiday schedule</b> and set when holiday lights show, for example Sunset to 11:00 PM.</li>" +
             "<li>Tap <b>Add a holiday</b> and pick one from the list, or add a whole list (United States, Seasons, Christian, Jewish) from Holiday schedule.</li>" +
             "<li>In a holiday, use <b>Test</b> to see its colors on the lights for 60 seconds.</li>" +
+            "<li>Don't need one this year? Turn off <b>Use this holiday</b> at the top of its page. It keeps its settings and moves to the collapsed " +
+            "<b>Turned off</b> group. <b>Holiday schedule</b> can turn several off or on at once.</li>" +
             "<li>To remove one, open it and tap <b>Remove this holiday</b> at the bottom. To remove several, use <b>Remove holidays</b> in Holiday schedule.</li></ul>"],
         [id: "schedule", label: "Holiday schedule", title: "When holiday lights show", group: "Holidays", icon: "pi-clock", body:
             "<p>This is the default for every holiday. Use sunrise or sunset with an offset (for example Sunset -15 minutes), or a set time. " +
@@ -905,18 +941,23 @@ private Map colorMapFor(value) {
     "Blue", "Navy Blue", "Indigo", "Lavender", "Purple", "Magenta"];
 
 // Emoji dots show in any list; real swatches show below once picked.
-@Field static final Map COLOR_DOTS = [
-    "White": "\u26AA", "Warm White": "\u26AA", "Peach": "\uD83D\uDFE0", "Yellow": "\uD83D\uDFE1", "Gold": "\uD83D\uDFE1",
-    "Amber": "\uD83D\uDFE0", "Orange": "\uD83D\uDFE0", "Safety Orange": "\uD83D\uDFE0", "Coral": "\uD83D\uDFE0",
-    "Red": "\uD83D\uDD34", "Brick Red": "\uD83D\uDD34", "Crimson": "\uD83D\uDD34", "Raspberry": "\uD83D\uDD34",
-    "Hot Pink": "\uD83C\uDF38", "Pink": "\uD83C\uDF38", "Lime": "\uD83D\uDFE2", "Pastel Green": "\uD83D\uDFE2",
-    "Green": "\uD83D\uDFE2", "Mint": "\uD83D\uDFE2", "Turquoise": "\uD83D\uDD35", "Aqua": "\uD83D\uDD35",
-    "Sky Blue": "\uD83D\uDD35", "Royal Blue": "\uD83D\uDD35", "Blue": "\uD83D\uDD35", "Navy Blue": "\uD83D\uDD35",
-    "Indigo": "\uD83D\uDFE3", "Lavender": "\uD83D\uDFE3", "Purple": "\uD83D\uDFE3", "Magenta": "\uD83D\uDFE3"
-];
-
+// Dropdowns only show text, so the real shades are shown in colorPaletteHtml beside them.
 private Map colorOptions(List names) {
-    names.collectEntries{ [(it): "${COLOR_DOTS[it] ?: ""} ${it}".trim()] }
+    names.collectEntries{ [(it): it] }
+}
+
+// Every named color as its real shade, in two columns like the pickers; picked ones are checked.
+private String colorPaletteHtml(List picked) {
+    def col = { List names ->
+        "<div style='flex:1;min-width:0;'>" + names.collect { n ->
+            def on = n in picked;
+            "<div style='display:flex;align-items:center;gap:8px;font-size:13px;line-height:1.2;padding:2px 0;${on ? "font-weight:600;" : ""}'>" +
+            "<span style='flex-shrink:0;width:16px;height:16px;border-radius:50%;background:${HSVtoRGB(COLORS[n])};" +
+            "border:${on ? "2px solid var(--primary-color, #1565c0)" : "1px solid var(--surface-border, rgba(0,0,0,.2))"};'></span>" +
+            "<span>${n}${on ? " <i class='pi pi-check' style='font-size:11px;'></i>" : ""}</span></div>"
+        }.join("") + "</div>"
+    };
+    return "<div class='font-semibold mb-1'>Color samples</div><div style='display:flex;gap:16px;'>${col(WARM_COLORS)}${col(COOL_COLORS)}</div>";
 }
 
 // #endregion
@@ -1399,7 +1440,7 @@ private getCurrentOrNextHoliday() {
 private List holidayList() {
     def today = LocalDate.now();
     def fmt = DateTimeFormatter.ofPattern("MMM d");
-    def list = hIds().findAll{ hValid(it) }.collect{ c ->
+    def list = hIds().findAll{ hOn(it) && hValid(it) }.collect{ c ->
         def d = getHolidayDates(c);
         d ? [id: c, name: hName(c), s: d[0], e: d[1], start: d[0].format(fmt), end: d[1].format(fmt),
              active: dateIsBetweenInclusive(today, d[0], d[1])] : null
@@ -1720,6 +1761,9 @@ private Boolean hBlank(id) { !hs(id, "holidayPresetKey") && !hs(id, "holidayName
 
 private String hMode(id) { hs(id, "holidayMode") ?: MODE_PRESET }
 
+// Turned-off holidays stay in the app but don't show and are grouped out of the way.
+private Boolean hOn(id) { hs(id, "holidayUse") != false }
+
 private Boolean hIsSpan(id) {
     hMode(id) == MODE_PRESET ? PRESETS[hs(id, "holidayPresetKey")]?.start != null : hs(id, "holidaySpan") == true
 }
@@ -1807,13 +1851,18 @@ private String hDescribe(id) {
     return text;
 }
 
-// One line under each holiday on the main page.
+private void holidayHref(id, Map entry) {
+    href name: "hol${id}", page: "holidayPage", params: [id: id.toString()], width: 4,
+        title: hName(id) ?: "New holiday", description: hSummary(id, entry)
+}
+
+// One short line under each holiday on the main page.
 private String hSummary(id, Map entry) {
+    if( !hOn(id) ) return "Off";
     if( !hValid(id) ) return "Not set up yet";
     if( !hColorMaps(id) ) return "Pick colors";
     def when = entry ? (entry.start == entry.end ? entry.start : "${entry.start} to ${entry.end}") : hDescribe(id);
-    def times = hTimeSettings(id) != null ? ", own times" : "";
-    return (entry?.active ? "Today, " : "") + when + times;
+    return (entry?.active ? "Today, " : "") + when;
 }
 
 // Called by "Add holidays from a list". Not shown on the page being built, so settings save directly.
@@ -2118,7 +2167,7 @@ private static LocalDate roshHashanahForYear(int year) {
 
 // #region Light selection, restore and holiday switch
 
-@Field static final String APP_VERSION = "1.0.8";
+@Field static final String APP_VERSION = "1.0.9";
 @Field static final String APP_NAME = "Holiday Lighting Plus";
 @Field static final String DOCS_URL = "https://github.com/jdthomas24/Hubitat-Apps-Drivers/tree/main/Holiday%20Lighting%20Plus";
 @Field static final String PAYPAL_URL = "https://www.paypal.com/paypalme/jdthomas24?locale.x=en_US&country.x=US";

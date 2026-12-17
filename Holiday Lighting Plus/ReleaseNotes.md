@@ -1,3 +1,22 @@
+**Release: Holiday Lighting Plus v1.0.9**
+Holidays you don't use can be turned off and tucked away, the list is more compact, and color samples show the real shades.
+
+**Problem:**
+- Every holiday filled the main page, even ones you don't plan to use, two per row with long descriptions.
+- The dots in the color lists were emoji, which only come in a few colors, so Lime, Green and Mint all showed the same green dot.
+
+**The Fix:**
+- Each holiday has **Use this holiday** at the top of its page. Turned-off holidays keep their settings but don't show.
+- On the main page, turned-off holidays move to a **Turned off** group that starts collapsed.
+- **Holiday schedule** has **Turn holidays off or on** to switch several at once.
+- The holiday list shows three per row with just the date.
+- The color lists show names only, and a **Color samples** chart beside them shows every color in its real shade, with your picks checked.
+
+**Action needed:**
+- Update through HPM.
+
+---
+
 **Release: Holiday Lighting Plus v1.0.8**
 Holidays now live inside the app, so adding a whole list no longer fills the Apps page.
 
