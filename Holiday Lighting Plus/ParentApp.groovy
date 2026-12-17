@@ -1,5 +1,5 @@
 /*
-    Holiday Lighting Plus  v1.0.10
+    Holiday Lighting Plus  v1.0.11
     Based on Holiday Lighting by Mike Bishop (https://github.com/MikeBishop/hubitat-holiday)
     Copyright (c) 2022 Mike Bishop. MIT License, see LICENSE in this folder.
     Changes copyright (c) 2026 jdthomas24, same license.
@@ -238,7 +238,7 @@ Map holidayPage(params) {
             input k("holidayUse"), "bool", title: "Use this holiday (off: it doesn't show and moves to Turned off)",
                 defaultValue: true, submitOnChange: true
         }
-        section(title: "<b>1. Which holiday</b>") {
+        section(title: stepTitle(1, "Which holiday")) {
             input k("holidayMode"), "enum", title: "This holiday is", width: 6, submitOnChange: true, defaultValue: MODE_PRESET,
                 options: [(MODE_PRESET): "A built-in holiday (date worked out every year)", (MODE_CUSTOM): "My own date"]
             if( hMode(id) == MODE_PRESET ) {
@@ -259,7 +259,7 @@ Map holidayPage(params) {
                     defaultValue: false, submitOnChange: true
             }
         }
-        section(title: "<b>2. When it shows</b>") {
+        section(title: stepTitle(2, "When it shows")) {
             input k("holidayTimeMode"), "enum", title: "Times", width: 6, submitOnChange: true, defaultValue: "app",
                 options: ["app": "Same as the app (${appScheduleText()})", "own": "Its own times"]
             if( hs(id, "holidayTimeMode") == "own" ) {
@@ -267,12 +267,11 @@ Map holidayPage(params) {
                 timeRow(k("holiday"), "Stop", "Until");
             }
         }
-        section(title: "<b>3. Colors</b>") {
-            input k("holidayColorsWarm"), "enum", title: "Whites, warm colors & pinks", options: colorOptions(WARM_COLORS),
-                multiple: true, submitOnChange: true, width: 3
-            input k("holidayColorsCool"), "enum", title: "Greens, blues & purples", options: colorOptions(COOL_COLORS),
-                multiple: true, submitOnChange: true, width: 3
-            paragraph rawHtml: true, colorPaletteHtml(hList(hs(id, "holidayColorsWarm")) + hList(hs(id, "holidayColorsCool"))), width: 6
+        section(title: stepTitle(3, "Colors")) {
+            paragraph rawHtml: true, hintHtml("Turn on the colors to use. They're used in this order."), width: 12
+            (WARM_COLORS + COOL_COLORS).each { n ->
+                input k(colorKey(n)), "bool", title: colorDotHtml(n) + n, width: 3, defaultValue: false, submitOnChange: true
+            }
             input k("holidayCustomColors"), "text", title: "Custom colors (optional, like #FF8800, #00AAFF)",
                 submitOnChange: true, width: 6
             paragraph rawHtml: true, "<div class='font-semibold mb-1'>Your colors</div>" +
@@ -289,7 +288,7 @@ Map holidayPage(params) {
                     width: 6, defaultValue: false, submitOnChange: true
             }
         }
-        section(title: "<b>4. Lights & switches</b>") {
+        section(title: stepTitle(4, "Lights & switches")) {
             def choices = lightChoices();
             input k("holidayLightsMode"), "enum", title: "Lights", width: 6, submitOnChange: true, defaultValue: "all",
                 options: ["all": "All the app's lights (${choices.size()})", "some": "Only some of them"]
@@ -308,10 +307,10 @@ Map holidayPage(params) {
             paragraph rawHtml: true, hintHtml("Lights this holiday doesn't use are left alone. Switches go on first, " +
                 "and the app waits for the lights to power up before setting colors.")
         }
-        section(title: "<b>5. Try it</b>") {
+        section(title: stepTitle(5, "Try it")) {
             input "hTest", "button", width: 4, title: "<i class='pi pi-play mr-2' aria-hidden='true'></i>Test for 60 seconds",
                 inputClass: "app-ui-button app-ui-button-primary"
-            paragraph rawHtml: true, state.testNote ?: hintHtml("Shows this holiday on the lights for a minute, then puts things back."), width: 8
+            paragraph rawHtml: true, state.testNote ?: hintHtml("Shows this holiday for a minute, then puts the lights and switches back the way they were, even with Restore lights off."), width: 8
             state.remove("testNote");
         }
         section(title: "<b>Remove</b>") {
@@ -359,6 +358,13 @@ void appButtonHandler(String btn) {
             runIn(2, "beginStateMachine");
             break;
     }
+}
+
+// Section title with a numbered step pill, so it's clear which step you're on.
+private String stepTitle(Integer n, String text) {
+    "<span style='display:inline-block;padding:2px 10px;margin-right:8px;border-radius:999px;font-size:12px;font-weight:600;" +
+    "letter-spacing:.03em;vertical-align:middle;background:var(--primary-color, #1565c0);color:var(--primary-color-text, #fff);'>STEP ${n}</span>" +
+    "<b style='vertical-align:middle;'>${text}</b>"
 }
 
 private void hDateInputs(id, String date) {
@@ -993,23 +999,14 @@ private Map colorMapFor(value) {
     "Blue", "Navy Blue", "Indigo", "Lavender", "Purple", "Magenta"];
 
 // Emoji dots show in any list; real swatches show below once picked.
-// Dropdowns only show text, so the real shades are shown in colorPaletteHtml beside them.
+// Dropdowns only show text (used by Everyday lighting, which shows a swatch beside it).
 private Map colorOptions(List names) {
     names.collectEntries{ [(it): it] }
 }
 
-// Every named color as its real shade, in two columns like the pickers; picked ones are checked.
-private String colorPaletteHtml(List picked) {
-    def col = { List names ->
-        "<div style='flex:1;min-width:0;'>" + names.collect { n ->
-            def on = n in picked;
-            "<div style='display:flex;align-items:center;gap:8px;font-size:13px;line-height:1.2;padding:2px 0;${on ? "font-weight:600;" : ""}'>" +
-            "<span style='flex-shrink:0;width:16px;height:16px;border-radius:50%;background:${HSVtoRGB(COLORS[n])};" +
-            "border:${on ? "2px solid var(--primary-color, #1565c0)" : "1px solid var(--surface-border, rgba(0,0,0,.2))"};'></span>" +
-            "<span>${n}${on ? " <i class='pi pi-check' style='font-size:11px;'></i>" : ""}</span></div>"
-        }.join("") + "</div>"
-    };
-    return "<div class='font-semibold mb-1'>Color samples</div><div style='display:flex;gap:16px;'>${col(WARM_COLORS)}${col(COOL_COLORS)}</div>";
+private String colorDotHtml(String name) {
+    "<span style='display:inline-block;width:14px;height:14px;border-radius:50%;margin-right:6px;vertical-align:-2px;" +
+    "background:${HSVtoRGB(COLORS[name])};border:1px solid var(--surface-border, rgba(0,0,0,.25));'></span>"
 }
 
 // #endregion
@@ -1038,6 +1035,7 @@ void initialize() {
     state.deviceIndices = state.deviceIndices ?: [];
     migrateLightSlots();
     migrateChildHolidays();
+    migrateColorPicks();
     if( app.label != APP_NAME ) app.updateLabel(APP_NAME);
     if( settings["thisName"] != null ) app.removeSetting("thisName");
     ["holidayIndices", "nextHolidayIndex", "colorIndices", "nextColorIndices", "imported", "editingHolidayIndex", "appType"].each{ state.remove(it) };
@@ -1136,6 +1134,7 @@ void testHoliday(holidayId) {
     if( child == null ) return;
     state.currentHoliday = child;
     state.test = true;
+    state.testRestore = true;
     turnOffIllumination();
     beginHolidayPeriod();
     if( hDisplay(child).rotation != STATIC ) {
@@ -1308,7 +1307,7 @@ private Boolean appIsSuspended() {
 
 private determineNextLightMode(event = null) {
     updateSettings();
-    def holidayScheduled = state.currentHoliday != null && duringHolidayPeriod();
+    def holidayScheduled = state.currentHoliday != null && (state.test || duringHolidayPeriod());
     def isHoliday = holidayScheduled && holidayGateOpen();
     if( holidayScheduled && !isHoliday ) {
         debug("Holiday switch is off; holiday display held");
@@ -1515,6 +1514,7 @@ private lightsOff() {
         holidaySwitchesOff();
         state.lightsActive = false;
         state.remove("activeLightIds");
+        state.remove("testRestore");
     }
     setGlobalVar(holidayVar, false);
 }
@@ -1538,16 +1538,24 @@ private Boolean holidaySwitchesOn(child) {
     if( mode == "app" ) {
         def off = (switchesForHoliday ?: []).findAll{ it.currentValue("switch") != "on" };
         off*.on();
+        noteSwitchesOn(off);
         return off as Boolean;
     }
     return false;
 }
 
+private void noteSwitchesOn(List devs) {
+    state.switchesTurnedOn = ((state.switchesTurnedOn ?: []) + devs*.id*.toString()).unique();
+}
+
+// After a test only the switches the test turned on go off, so the rest stay as they were.
 private void holidaySwitchesOff() {
     def owner = state.holidaySwitchOwner;
-    if( owner == "app" ) switchesOff(switchesForHoliday);
-    else if( holidayChild(owner) != null ) hSwitchesOff(holidayChild(owner));
+    def devs = owner == "app" ? hList(switchesForHoliday) : (holidayChild(owner) != null ? hList(hs(holidayChild(owner), "holidaySwitches")) : []);
+    if( state.testRestore ) devs = devs.findAll{ it.id.toString() in (state.switchesTurnedOn ?: []) };
+    devs.findAll{ it.currentValue("switch") == "on" }*.off();
     state.remove("holidaySwitchOwner");
+    state.remove("switchesTurnedOn");
 }
 
 // The lights a holiday uses: all of the app's lights, or the ones picked in the holiday.
@@ -1826,9 +1834,26 @@ private String hName(id) {
 
 private List hList(value) { value instanceof Collection ? value.toList() : (value != null ? [value] : []) }
 
+private String colorKey(String name) { "c" + name.replaceAll(/[^A-Za-z]/, "") }
+
+private List hPickedNames(id) {
+    (WARM_COLORS + COOL_COLORS).findAll{ hs(id, colorKey(it)) == true } ?:
+        (hList(hs(id, "holidayColorsWarm")) + hList(hs(id, "holidayColorsCool")))
+}
+
 List hColorMaps(id) {
-    namedColorMaps(hList(hs(id, "holidayColorsWarm")) + hList(hs(id, "holidayColorsCool"))) +
-        hexList(hs(id, "holidayCustomColors")).collect{ hexToHsv(it) }
+    namedColorMaps(hPickedNames(id)) + hexList(hs(id, "holidayCustomColors")).collect{ hexToHsv(it) }
+}
+
+// Color lists from v1.0.10 and earlier become one checkbox per color.
+private void migrateColorPicks() {
+    hIds().each { id ->
+        def names = hList(hs(id, "holidayColorsWarm")) + hList(hs(id, "holidayColorsCool"));
+        if( hs(id, "holidayColorsWarm") == null && hs(id, "holidayColorsCool") == null ) return;
+        names.findAll{ COLORS[it] }.each{ app.updateSetting(hk(id, colorKey(it)), [type: "bool", value: true]) };
+        app.removeSetting(hk(id, "holidayColorsWarm"));
+        app.removeSetting(hk(id, "holidayColorsCool"));
+    };
 }
 
 Map hDisplay(id) {
@@ -1861,6 +1886,7 @@ private String hSwitchMode(id) { hs(id, "holidaySwitchMode") ?: "app" }
 private Boolean hSwitchesOn(id) {
     def off = hList(hs(id, "holidaySwitches")).findAll{ it.currentValue("switch") != "on" };
     off*.on();
+    noteSwitchesOn(off);
     return off as Boolean;
 }
 
@@ -1928,9 +1954,7 @@ private void hImportPreset(id, String key) {
     app.updateSetting(hk(id, "holidayRotation"), [type: "enum", value: p.pattern]);
     app.updateSetting(hk(id, "holidayAlignment"), [type: "bool", value: true]);
     app.updateSetting(hk(id, "holidayStagger"), [type: "bool", value: p.pattern == RANDOM]);
-    def warm = p.colors.findAll{ it in WARM_COLORS }, cool = p.colors.findAll{ it in COOL_COLORS };
-    if( warm ) app.updateSetting(hk(id, "holidayColorsWarm"), [type: "enum", value: warm]);
-    if( cool ) app.updateSetting(hk(id, "holidayColorsCool"), [type: "enum", value: cool]);
+    p.colors.findAll{ COLORS[it] }.each{ app.updateSetting(hk(id, colorKey(it)), [type: "bool", value: true]) };
 }
 
 // Built-in holidays already in the app.
@@ -2220,7 +2244,7 @@ private static LocalDate roshHashanahForYear(int year) {
 
 // #region Light selection, restore and holiday switch
 
-@Field static final String APP_VERSION = "1.0.10";
+@Field static final String APP_VERSION = "1.0.11";
 @Field static final String APP_NAME = "Holiday Lighting Plus";
 @Field static final String DOCS_URL = "https://github.com/jdthomas24/Hubitat-Apps-Drivers/tree/main/Holiday%20Lighting%20Plus";
 @Field static final String PAYPAL_URL = "https://www.paypal.com/paypalme/jdthomas24?locale.x=en_US&country.x=US";
@@ -2278,7 +2302,7 @@ private void syncLightSlots() {
 }
 
 private void captureLightStates(List devs) {
-    if( !restoreLights ) return;
+    if( !restoreLights && !state.testRestore ) return;
     def saved = state.savedLights ?: [:];
     devs.findAll{ !saved.containsKey(it.id.toString()) }.each{ d ->
         saved[d.id.toString()] = [
@@ -2293,7 +2317,7 @@ private void captureLightStates(List devs) {
 // Returns true if it restored, false if restore is off or nothing was saved.
 private Boolean restoreLightStates() {
     def saved = state.savedLights;
-    if( !restoreLights || !saved ) return false;
+    if( (!restoreLights && !state.testRestore) || !saved ) return false;
     unscheduleLightUpdate();
     lightDevices().findAll{ saved.containsKey(it.id.toString()) }.each{ d ->
         def s = saved[d.id.toString()];

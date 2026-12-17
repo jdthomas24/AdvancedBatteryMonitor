@@ -1,18 +1,21 @@
-**Release: Holiday Lighting Plus v1.0.10**
-Fixes the Everyday lighting page, and holidays added from a list now start turned off.
+**Release: Holiday Lighting Plus v1.0.11**
+Easier color picking, clearer steps, and Test now always puts things back.
 
 **Problem:**
-- Opening **Everyday lighting** showed "Unexpected Error ... illuminationConfig()". The page was accidentally removed in v1.0.8.
-- Adding a whole list turned every holiday on, so you had to turn off the ones you didn't want.
+- Color names and their samples were in separate places, so you had to look back and forth.
+- On a long holiday page it was hard to tell which step you were in.
+- Test did nothing outside the holiday's showing hours (for example, at noon with a Sunset to 11:00 PM schedule).
+- Test only restored the lights when Restore lights was on. Otherwise it turned the lights off after 60 seconds, even ones that were on before, and turned off the holiday's switches.
 
 **The Fix:**
-- The **Everyday lighting** page is back, with all its settings as they were.
-- Holidays added from a list start turned off, in the collapsed **Turned off** group. Turn on the ones you want from each holiday's page or from Holiday schedule.
-- **Holiday schedule** has **Turn all off** and **Turn all on** buttons.
-- A holiday you add yourself with **Add a holiday** still starts on.
+- Each color is its own switch with a real color dot next to the name, four across. Colors are used in the order shown.
+- Each step on a holiday page has a **STEP 1** to **STEP 5** badge.
+- Test runs any time of day.
+- Test saves each light first and puts it back after 60 seconds, whether or not Restore lights is on. It only turns off switches the test turned on.
+- Your picked colors carry over.
 
 **Action needed:**
-- Update through HPM. Your settings were not affected.
+- Update through HPM.
 
 ---
 
