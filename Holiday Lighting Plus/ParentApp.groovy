@@ -1,5 +1,5 @@
 /*
-    Holiday Lighting Plus  v1.0.12
+    Holiday Lighting Plus  v1.0.13
     Based on Holiday Lighting by Mike Bishop (https://github.com/MikeBishop/hubitat-holiday)
     Copyright (c) 2022 Mike Bishop. MIT License, see LICENSE in this folder.
     Changes copyright (c) 2026 jdthomas24, same license.
@@ -268,9 +268,10 @@ Map holidayPage(params) {
             }
         }
         section(title: stepTitle(3, "Colors")) {
-            paragraph rawHtml: true, hintHtml("Turn on the colors to use. They're used in this order."), width: 12
+            def picked = (WARM_COLORS + COOL_COLORS).findAll{ hs(id, colorKey(it)) == true };
+            paragraph rawHtml: true, pickedColorsHtml(picked), width: 12
             (WARM_COLORS + COOL_COLORS).each { n ->
-                input k(colorKey(n)), "bool", title: colorDotHtml(n) + n, width: 3, defaultValue: false, submitOnChange: true
+                input k(colorKey(n)), "bool", title: colorTitleHtml(n, n in picked), width: 3, defaultValue: false, submitOnChange: true
             }
             input k("holidayCustomColors"), "text", title: "Custom colors (optional, like #FF8800, #00AAFF)",
                 submitOnChange: true, width: 6
@@ -1008,9 +1009,22 @@ private Map colorOptions(List names) {
     names.collectEntries{ [(it): it] }
 }
 
-private String colorDotHtml(String name) {
-    "<span style='display:inline-block;width:14px;height:14px;border-radius:50%;margin-right:6px;vertical-align:-2px;" +
-    "background:${HSVtoRGB(COLORS[name])};border:1px solid var(--surface-border, rgba(0,0,0,.25));'></span>"
+private String colorDotHtml(String name, Boolean on = false) {
+    "<span style='display:inline-block;width:${on ? 18 : 14}px;height:${on ? 18 : 14}px;border-radius:50%;margin-right:6px;vertical-align:${on ? -4 : -2}px;" +
+    "background:${HSVtoRGB(COLORS[name])};border:${on ? "3px solid var(--primary-color, #1565c0)" : "1px solid var(--surface-border, rgba(0,0,0,.25))"};" +
+    "box-sizing:border-box;'></span>"
+}
+
+// Picked colors: ringed dot, bold accent name and a check; the rest are dimmed so picks stand out.
+private String colorTitleHtml(String name, Boolean on) {
+    on ? "<span style='font-weight:700;color:var(--primary-color, #1565c0);'>${colorDotHtml(name, true)}${name} <i class='pi pi-check-circle' style='font-size:13px;'></i></span>" :
+        "<span class='text-color-secondary'>${colorDotHtml(name)}${name}</span>"
+}
+
+private String pickedColorsHtml(List picked) {
+    if( !picked ) return hintHtml("Turn on the colors to use. They're used in the order shown.");
+    "<div style='font-size:14px;line-height:1.6;'><span class='font-semibold'>Picked (${picked.size()}):</span> " +
+        picked.collect{ "<span style='white-space:nowrap;margin-right:10px;'>${colorDotHtml(it)}${it}</span>" }.join("") + "</div>"
 }
 
 // #endregion
@@ -2260,7 +2274,7 @@ private static LocalDate roshHashanahForYear(int year) {
 
 // #region Light selection, restore and holiday switch
 
-@Field static final String APP_VERSION = "1.0.12";
+@Field static final String APP_VERSION = "1.0.13";
 @Field static final String APP_NAME = "Holiday Lighting Plus";
 @Field static final String DOCS_URL = "https://github.com/jdthomas24/Hubitat-Apps-Drivers/tree/main/Holiday%20Lighting%20Plus";
 @Field static final String PAYPAL_URL = "https://www.paypal.com/paypalme/jdthomas24?locale.x=en_US&country.x=US";
