@@ -1,3 +1,24 @@
+**Release: Holiday Lighting Plus v1.0.8**
+Holidays now live inside the app, so adding a whole list no longer fills the Apps page.
+
+**Problem:**
+- Each holiday was its own app. Adding a list of 17 holidays put 17 rows under Holiday Lighting Plus on the Apps page.
+- A holiday's own times (new in 1.0.7) were saved but not used, so it still followed the app schedule.
+
+**The Fix:**
+- Holidays are kept inside Holiday Lighting Plus and listed on its main page in date order, two per row, with when each one shows next.
+- Tapping a holiday opens the same five-step page as before. **Add a holiday** opens a new one.
+- **Remove this holiday** is at the bottom of each holiday page. **Holiday schedule** has **Remove holidays** to remove several at once.
+- A holiday you add but never set up is dropped when you go back to the main page.
+- A holiday's own times are now used.
+- Existing holidays move into the app the first time you open it. Their settings come with them and the old holiday apps are removed.
+
+**Action needed:**
+- Update through HPM, then open Holiday Lighting Plus once so your holidays move in.
+- The "Holiday Lighting Plus - Holiday" app code is no longer used after that. HPM keeps it for this release; it will be dropped in a later one.
+
+---
+
 **Release: Holiday Lighting Plus v1.0.7**
 Each holiday can have its own times, lights and switches, and switches now turn on before the colors.
 

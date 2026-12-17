@@ -4,18 +4,12 @@ Themed light shows on RGB lights for holidays, plus optional everyday lighting t
 
 Based on [Holiday Lighting](https://github.com/MikeBishop/hubitat-holiday) by Mike Bishop, used under the MIT License (see `LICENSE`). This version adds:
 
-- **Each holiday is its own app**, nested under Holiday Lighting Plus like Rule Machine rules.
+- **Holidays inside one app.** Your holidays are listed on the main page in date order, each with its own page. Adding a whole list keeps your Apps page clean.
 - **Self-contained.** Color tools and the color picker are built in. Nothing else to install.
 - **One light list.** Pick all your RGB lights at once.
 - **Restore lights afterward.** Each light's on/off, level and color are saved before the app changes it and put back when it's done. Off by default.
 - **Holiday switch.** Holiday lights only show while the switch is on **and** it's inside the holiday schedule. Pick any switch, or let the app create one for Rule Machine. Off by default.
 
-```
-Holiday Lighting Plus          lights, holiday times, options
- ├─ Christmas Season           dates + colors
- ├─ Christmas Day
- └─ Independence Day
-```
 
 ## Install
 
@@ -25,20 +19,20 @@ Holiday Lighting Plus          lights, holiday times, options
 https://raw.githubusercontent.com/jdthomas24/Hubitat-Apps-Drivers/main/Holiday%20Lighting%20Plus/packageManifest.json
 ```
 
-**Manual:** add both files under Apps Code (Import with these URLs), then Apps, Add User App, **Holiday Lighting Plus**.
+**Manual:** add the app under Apps Code (Import with this URL), then Apps, Add User App, **Holiday Lighting Plus**.
 
 ```
 https://raw.githubusercontent.com/jdthomas24/Hubitat-Apps-Drivers/main/Holiday%20Lighting%20Plus/ParentApp.groovy
-https://raw.githubusercontent.com/jdthomas24/Hubitat-Apps-Drivers/main/Holiday%20Lighting%20Plus/HolidayApp.groovy
 ```
+
+`HolidayApp.groovy` is only needed when updating from v1.0.7 or earlier, where each holiday was its own app. Opening the app once moves those holidays inside it.
 
 ## Setup
 
 1. **Lights:** pick your RGB lights (and any switches to turn on during holidays) on the main page. Tap **Done** once so the app is saved.
 2. **Holiday schedule:** the times holiday lights show (sunrise, sunset or a set time, with offsets), how often colors change, and built-in holiday lists to add.
-3. **Add a holiday:** one page in five steps. **1. Which holiday:** a built-in holiday (31 of them, dates worked out every year) or your own date. **2. When it shows:** the app schedule, or its own times. **3. Colors:** pick them by name, or type hex codes for other shades, and choose how they change. **4. Lights & switches:** all the app's lights or only some, and the app's switches, different ones, or none. Lights a holiday doesn't use are left alone. **5. Try it:** Test shows it for 60 seconds.
-
-Switches turn on before colors are sent. If a switch was off, the app waits (5 seconds by default, set on the main page) so lights it powers are ready.
+3. **Add a holiday** (or tap one in the list to change it): one page in five steps. **1. Which holiday:** a built-in holiday (31 of them, dates worked out every year) or your own date. **2. When it shows:** the app schedule, or its own times. **3. Colors:** pick them by name, or type hex codes for other shades, and choose how they change. **4. Lights & switches:** all the app's lights or only some, and the app's switches, different ones, or none. Lights a holiday doesn't use are left alone. **5. Try it:** Test shows it for 60 seconds. **Remove this holiday** is at the bottom.
+   Switches turn on before colors are sent. If a switch was off, the app waits (5 seconds by default, set on the main page) so lights it powers are ready.
 4. **Everyday lighting** and **Advanced** are optional.
 
 The status card at the top of the main page shows what's showing, what's next, or what's still missing. **Tips & Troubleshooting** in the app covers the details.

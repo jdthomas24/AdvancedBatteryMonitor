@@ -1,5 +1,5 @@
 /*
-    Holiday Lighting Plus  v1.0.7
+    Holiday Lighting Plus  v1.0.8
     Based on Holiday Lighting by Mike Bishop (https://github.com/MikeBishop/hubitat-holiday)
     Copyright (c) 2022 Mike Bishop. MIT License, see LICENSE in this folder.
     Changes copyright (c) 2026 jdthomas24, same license.
@@ -9,7 +9,7 @@
     - Pick all RGB lights in one list
     - Optional restore of each light's prior state when the app releases it
     - Optional holiday switch (existing or created) that must be on for holiday lights to show
-    - Each holiday is its own child app (Holiday Lighting Plus - Holiday)
+    - Holidays live inside the app, each on its own page, with its own times, lights and switches
 */
 import groovy.transform.Field
 import java.util.GregorianCalendar;
@@ -32,6 +32,7 @@ preferences {
     page(name: "mainPage")
     page(name: "holidayDefinitions")
     page(name: "pageImport")
+    page(name: "holidayPage")
     page(name: "illuminationConfig")
     page(name: "advancedOptions")
     page(name: "tipsPage")
@@ -93,6 +94,8 @@ private void getIlluminationConfig(String prefix, Boolean allowOff) {
 Map mainPage() {
     initialize();
     def installed = app.getInstallationState() == "COMPLETE";
+    hIds().findAll{ hBlank(it) }.each{ hRemove(it) };
+    state.remove("hEdit");
     def holidays = installed ? holidayList() : [];
     dynamicPage(name: "mainPage", title: "", install: true, uninstall: true) {
         section(sectionClass: "hlp-overview") {
@@ -111,8 +114,15 @@ Map mainPage() {
         }
         section(title: "<b>Holidays</b>", sectionClass: "app-ui-links") {
             if( installed ) {
-                app(name: "holidayApps", appName: CHILD_NAME, namespace: "jdthomas24",
-                    title: "Add a holiday", multiple: true)
+                def byId = holidays.collectEntries{ [(it.id): it] };
+                (holidays*.id + (hIds() - holidays*.id)).each { id ->
+                    href name: "hol${id}", page: "holidayPage", params: [id: id.toString()], width: 6,
+                        title: "<i class='pi pi-calendar mr-2' aria-hidden='true'></i>${hName(id) ?: "New holiday"}",
+                        description: hSummary(id, byId[id])
+                }
+                href name: "addHoliday", page: "holidayPage", params: [id: "new", token: ((state.hNext ?: 1) as Integer).toString()], width: 6,
+                    title: "<i class='fa-regular fa-plus mr-2' aria-hidden='true'></i>Add a holiday",
+                    description: "A built-in holiday or your own date"
             }
             else {
                 paragraph rawHtml: true, messageHtml("info", "pi pi-info-circle",
@@ -153,7 +163,7 @@ Map holidayDefinitions() {
         section(title: "<b>Colors</b>") {
             input "frequency", "enum", title: "Default color change speed", options: FREQ_OPTIONS,
                 defaultValue: DEFAULT_FREQ, width: 6
-            paragraph rawHtml: true, hintHtml("For holidays that shuffle or step through colors. Each holiday can set its own speed in step 2."), width: 6
+            paragraph rawHtml: true, hintHtml("For holidays that shuffle or step through colors. Each holiday can set its own speed in step 3."), width: 6
         }
         if( app.getInstallationState() == "COMPLETE" ) {
             section(title: "<b>Add holidays from a list</b>", sectionClass: "app-ui-links") {
@@ -162,29 +172,232 @@ Map holidayDefinitions() {
                 if( importSelected ) {
                     href name: "importHref", page: "pageImport", width: 6,
                         title: "<i class='fa-regular fa-plus mr-2' aria-hidden='true'></i>Add them",
-                        description: "Each holiday becomes its own app you can edit"
+                        description: "They show in the Holidays list on the main page"
+                }
+            }
+            if( hIds() ) {
+                section(title: "<b>Remove holidays</b>") {
+                    input "removeHolidays", "enum", title: "Holidays to remove", multiple: true, submitOnChange: true, width: 6,
+                        options: hIds().collectEntries{ [(it.toString()): hName(it) ?: "New holiday"] }
+                    if( settings["removeHolidays"] ) {
+                        input "removeSelected", "button", width: 6, inputClass: "app-ui-button",
+                            title: "<i class='pi pi-trash mr-2' aria-hidden='true'></i>Remove ${countText(hList(settings["removeHolidays"]).size(), 'holiday')}"
+                    }
                 }
             }
         }
     }
 }
 
+// One holiday's settings. Opened from the main page; "new" adds one.
+Map holidayPage(params) {
+    if( params?.id == "new" ) {
+        if( params.token?.toString() == ((state.hNext ?: 1) as Integer).toString() ) state.hEdit = hAdd();
+    }
+    else if( params?.id != null ) {
+        state.hEdit = params.id.toString() as Integer;
+    }
+    def id = holidayChild(state.hEdit);
+    if( id == null ) {
+        return dynamicPage(name: "holidayPage", title: "Holiday removed", nextPage: "mainPage") {
+            section() {
+                paragraph rawHtml: true, pageCss() + messageHtml("info", "pi pi-info-circle", "This holiday was removed. Tap Next to go back.")
+            }
+        }
+    }
+    def k = { String key -> hk(id, key) };
+    def colors = hColorMaps(id);
+    dynamicPage(name: "holidayPage", title: hName(id) ?: "New holiday", nextPage: "mainPage") {
+        section() {
+            paragraph rawHtml: true, pageCss() + hStatusHtml(id)
+        }
+        section(title: "<b>1. Which holiday</b>") {
+            input k("holidayMode"), "enum", title: "This holiday is", width: 6, submitOnChange: true, defaultValue: MODE_PRESET,
+                options: [(MODE_PRESET): "A built-in holiday (date worked out every year)", (MODE_CUSTOM): "My own date"]
+            if( hMode(id) == MODE_PRESET ) {
+                input k("holidayPresetKey"), "enum", title: "Holiday", options: presetOptions(), submitOnChange: true, width: 6
+                input k("holidayName"), "text", title: "Name (optional, to rename it)", submitOnChange: true, width: 6
+            }
+            else {
+                input k("holidayName"), "text", title: "Name", required: true, submitOnChange: true, width: 6
+                input k("holidaySpan"), "bool", title: "Runs more than one day", defaultValue: false, submitOnChange: true, width: 6
+                def span = hs(id, "holidaySpan") == true;
+                (span ? ["Start", "End"] : ["End"]).each { date ->
+                    paragraph rawHtml: true, "<div class='font-semibold mt-2'>${span ? "${date}s on" : "Falls on"}</div>"
+                    hDateInputs(id, date);
+                }
+            }
+            if( !hIsSpan(id) ) {
+                input k("holidayDayBefore"), "bool", title: "Also show the evening before (like Christmas Eve)",
+                    defaultValue: false, submitOnChange: true
+            }
+        }
+        section(title: "<b>2. When it shows</b>") {
+            input k("holidayTimeMode"), "enum", title: "Times", width: 6, submitOnChange: true, defaultValue: "app",
+                options: ["app": "Same as the app (${appScheduleText()})", "own": "Its own times"]
+            if( hs(id, "holidayTimeMode") == "own" ) {
+                timeRow(k("holiday"), "Start", "From");
+                timeRow(k("holiday"), "Stop", "Until");
+            }
+        }
+        section(title: "<b>3. Colors</b>") {
+            input k("holidayColorsWarm"), "enum", title: "Whites, warm colors & pinks", options: colorOptions(WARM_COLORS),
+                multiple: true, submitOnChange: true, width: 3
+            input k("holidayColorsCool"), "enum", title: "Greens, blues & purples", options: colorOptions(COOL_COLORS),
+                multiple: true, submitOnChange: true, width: 3
+            input k("holidayCustomColors"), "text", title: "Custom colors (optional, like #FF8800, #00AAFF)",
+                submitOnChange: true, width: 6
+            paragraph rawHtml: true, "<div class='font-semibold mb-1'>Your colors</div>" +
+                (colors ? swatchesHtml(colors) : hintHtml("Pick at least one color, then tap Update.")), width: 6
+            input k("holidayRotation"), "enum", title: "How the colors change", width: 6, submitOnChange: true, defaultValue: STATIC,
+                options: [(STATIC): "They don't, set once", (RANDOM): "Shuffle them", (SEQUENTIAL): "Step through in order"]
+            input k("holidayAlignment"), "bool", title: "Mix the colors across the lights (off: all lights the same color)",
+                width: 6, defaultValue: true, submitOnChange: true
+            if( (hs(id, "holidayRotation") ?: STATIC) != STATIC ) {
+                input k("holidayFrequency"), "enum", title: "Change every", width: 6, submitOnChange: true,
+                    options: [(FREQ_DEFAULT): "App default (${defaultFrequencyText()})"] + FREQ_OPTIONS.collectEntries{ [(it.key.toString()): it.value] },
+                    defaultValue: FREQ_DEFAULT
+                input k("holidayStagger"), "bool", title: "Change the lights one at a time instead of all together",
+                    width: 6, defaultValue: false, submitOnChange: true
+            }
+        }
+        section(title: "<b>4. Lights & switches</b>") {
+            def choices = lightChoices();
+            input k("holidayLightsMode"), "enum", title: "Lights", width: 6, submitOnChange: true, defaultValue: "all",
+                options: ["all": "All the app's lights (${choices.size()})", "some": "Only some of them"]
+            if( hs(id, "holidayLightsMode") == "some" ) {
+                input k("holidayLightIds"), "enum", title: "Use these lights", options: choices, multiple: true,
+                    submitOnChange: true, width: 6
+            }
+            def appSwitches = appSwitchNames();
+            input k("holidaySwitchMode"), "enum", title: "Also turn on", width: 6, submitOnChange: true, defaultValue: "app",
+                options: ["app": appSwitches ? "Same as the app (${appSwitches})" : "Same as the app (none set)",
+                          "own": "Different switches", "none": "No switches"]
+            if( hs(id, "holidaySwitchMode") == "own" ) {
+                input k("holidaySwitches"), "capability.switch", title: "Switches for this holiday", multiple: true,
+                    submitOnChange: true, width: 6
+            }
+            paragraph rawHtml: true, hintHtml("Lights this holiday doesn't use are left alone. Switches go on first, " +
+                "and the app waits for the lights to power up before setting colors.")
+        }
+        section(title: "<b>5. Try it</b>") {
+            input "hTest", "button", width: 4, title: "<i class='pi pi-play mr-2' aria-hidden='true'></i>Test for 60 seconds",
+                inputClass: "app-ui-button app-ui-button-primary"
+            paragraph rawHtml: true, state.testNote ?: hintHtml("Shows this holiday on the lights for a minute, then puts things back."), width: 8
+            state.remove("testNote");
+        }
+        section(title: "<b>Remove</b>") {
+            input "hRemove", "button", width: 4, title: "<i class='pi pi-trash mr-2' aria-hidden='true'></i>Remove this holiday",
+                inputClass: "app-ui-button"
+        }
+    }
+}
+
+void appButtonHandler(String btn) {
+    def id = holidayChild(state.hEdit);
+    switch( btn ) {
+        case "hTest":
+            if( id != null && hColorMaps(id) ) {
+                state.testNote = messageHtml("info", "pi pi-play", "Testing on the lights for 60 seconds.");
+                testHoliday(id);
+            }
+            else {
+                state.testNote = messageHtml("warn", "fa-solid fa-exclamation-triangle", "Pick a color first.");
+            }
+            break;
+        case "hRemove":
+            if( id != null ) {
+                hRemove(id);
+                state.remove("hEdit");
+                runIn(2, "beginStateMachine");
+            }
+            break;
+        case "removeSelected":
+            hList(settings["removeHolidays"]).each{ hRemove(it.toString() as Integer) };
+            app.removeSetting("removeHolidays");
+            runIn(2, "beginStateMachine");
+            break;
+    }
+}
+
+private void hDateInputs(id, String date) {
+    def formatter = DateTimeFormatter.ofPattern("MMMM");
+    def monthOptions = Month.values().collectEntries { [it.toString(), LocalDate.now().with(it).format(formatter)] }
+    formatter = DateTimeFormatter.ofPattern("EEEE");
+    def dayOptions = DayOfWeek.values().collectEntries { [it.toString(), LocalDate.now().with(it).format(formatter)] }
+    def key = hk(id, "holiday${date}");
+
+    input "${key}Type", "enum", title: "How the date is set", required: true, submitOnChange: true, width: 6, options: [
+        (FIXED): "Same date every year (Dec 25)",
+        (ORDINAL): "A weekday of a month (4th Thursday of November)",
+        (SPECIAL): "Based on Easter, Passover or Rosh Hashanah"
+    ]
+    def type = settings["${key}Type"];
+    if( type == FIXED ) {
+        input "${key}Month", "enum", title: "Month", options: monthOptions, width: 3, required: true, submitOnChange: true
+        def m = unarray(settings["${key}Month"]);
+        input "${key}Day", "number", title: "Day", range: "1..${m ? Month.valueOf(m).length(true) : 31}", width: 3, required: true, submitOnChange: true
+    }
+    else if( type == ORDINAL ) {
+        input "${key}Ordinal", "enum", title: "Which", options: ORDINALS, width: 2, required: true, submitOnChange: true
+        input "${key}Weekday", "enum", title: "Day", options: dayOptions, width: 2, required: true, submitOnChange: true
+        input "${key}Month", "enum", title: "Month", options: monthOptions, width: 2, required: true, submitOnChange: true
+    }
+    else if( type == SPECIAL ) {
+        input "${key}Special", "enum", title: "Based on", options: SPECIALS, width: 6, required: true, submitOnChange: true
+    }
+    if( type ) {
+        input "${key}Offset", "number", title: "Move it by days (- before, + after)", range: "-60..60", width: 6, submitOnChange: true,
+            defaultValue: 0
+    }
+}
+
+private String hStatusHtml(id) {
+    if( !hValid(id) ) return messageHtml("warn", "fa-solid fa-exclamation-triangle", "Pick a holiday or set a date in step 1.");
+    if( !hColorMaps(id) ) return messageHtml("warn", "fa-solid fa-exclamation-triangle", "Pick at least one color in step 3.");
+    def iso = hDatesIso(id);
+    def fmt = DateTimeFormatter.ofPattern("EEE, MMM d, yyyy");
+    def when = iso ? (iso[0] == iso[1] ? LocalDate.parse(iso[0]).format(fmt) :
+        "${LocalDate.parse(iso[0]).format(fmt)} to ${LocalDate.parse(iso[1]).format(fmt)}") : "";
+    def own = hTimeSettings(id) != null;
+    def times = own ? (hOwnTimesText(id) ?: "set its times in step 2") : appScheduleText();
+    return messageHtml("success", "pi pi-calendar", "<b>${hDescribe(id)}</b>" +
+        (when ? "<div class='mt-1' style='font-size:14px;'>Next: ${when} &middot; ${times}</div>" : ""));
+}
+
+private String hOwnTimesText(id) {
+    def t = { w ->
+        def v = hs(id, "holiday${w}Time");
+        if( !v ) return null;
+        if( v == CUSTOM ) {
+            def custom = hs(id, "holiday${w}TimeCustom");
+            if( !custom ) return null;
+            def f = new SimpleDateFormat("h:mm a");
+            f.setTimeZone(location.timeZone);
+            return f.format(timeToday(custom, location.timeZone));
+        }
+        def off = (hs(id, "holiday${w}TimeOffset") ?: 0) as Integer;
+        return TIME_OPTIONS[v] + (off ? " ${off > 0 ? "+" : ""}${off} min" : "");
+    };
+    def a = t("Start"), b = t("Stop");
+    return a && b ? "${a} to ${b}" : null;
+}
+
 Map pageImport() {
     dynamicPage(name: "pageImport", title: "Adding holidays", nextPage: "mainPage") {
-        def existing = (getChildApps() ?: [])*.importId().findAll{ it != null }*.toString();
+        def existing = hPresetKeys();
         importSelected.each { list ->
             section(title: "<b>${list}</b>") {
                 def lines = HOLIDAY_LISTS[list].collect { key ->
-                    if( key in existing ) return "<div class='text-color-secondary'><i class='pi pi-minus-circle mr-2'></i>${PRESET_NAMES[key]}: already added</div>";
+                    if( key in existing ) return "<div class='text-color-secondary'><i class='pi pi-minus-circle mr-2'></i>${PRESETS[key].name}: already added</div>";
                     try {
-                        def child = addChildApp("jdthomas24", CHILD_NAME, PRESET_NAMES[key]);
-                        child.importPreset(key);
+                        hImportPreset(hAdd(), key);
                         existing << key;
-                        return "<div class='hub-text-success'><i class='pi pi-check-circle mr-2'></i>${PRESET_NAMES[key]}: added</div>";
+                        return "<div class='hub-text-success'><i class='pi pi-check-circle mr-2'></i>${PRESETS[key].name}: added</div>";
                     }
                     catch( Exception ex ) {
                         error(ex);
-                        return "<div class='hub-text-danger'><i class='fa-solid fa-exclamation-triangle mr-2'></i>${PRESET_NAMES[key]}: failed (${ex.message})</div>";
+                        return "<div class='hub-text-danger'><i class='fa-solid fa-exclamation-triangle mr-2'></i>${PRESETS[key].name}: failed (${ex.message})</div>";
                     }
                 };
                 paragraph rawHtml: true, pageCss() + lines.join("")
@@ -195,7 +408,7 @@ Map pageImport() {
     }
 }
 
-// Keys match the holiday app's built-in catalog.
+// Keys match the built-in holiday catalog (PRESETS).
 @Field static final Map HOLIDAY_LISTS = [
     "United States": ["newYearsDay", "mlkDay", "valentines", "presidentsDay", "stPatricks", "mothersDay", "memorialDay",
                       "fathersDay", "juneteenth", "independenceDay", "laborDay", "halloween", "veteransDay", "thanksgiving",
@@ -204,60 +417,6 @@ Map pageImport() {
     "Christian": ["epiphany", "ashWednesday", "palmSunday", "holyWeek", "goodFriday", "easter", "pentecost", "christmas"],
     "Jewish": ["passover", "roshHashanah", "yomKippur"]
 ]
-
-@Field static final Map PRESET_NAMES = [
-    newYearsDay: "New Year's Day", epiphany: "Epiphany", mlkDay: "Martin Luther King Jr. Day", valentines: "Valentine's Day",
-    presidentsDay: "Presidents Day", mardiGras: "Mardi Gras", ashWednesday: "Ash Wednesday", stPatricks: "St. Patrick's Day",
-    palmSunday: "Palm Sunday", holyWeek: "Holy Week", goodFriday: "Good Friday", easter: "Easter", passover: "Passover",
-    cincoDeMayo: "Cinco de Mayo", mothersDay: "Mother's Day", memorialDay: "Memorial Day", pentecost: "Pentecost",
-    prideMonth: "Pride Month", fathersDay: "Father's Day", juneteenth: "Juneteenth", independenceDay: "Independence Day",
-    laborDay: "Labor Day", roshHashanah: "Rosh Hashanah", yomKippur: "Yom Kippur", halloween: "Halloween",
-    veteransDay: "Veterans Day", thanksgiving: "Thanksgiving", christmasSeason: "Christmas Season",
-    christmasEve: "Christmas Eve", christmas: "Christmas Day", newYearsEve: "New Year's Eve"
-]
-
-Map illuminationConfig() {
-    dynamicPage(name: "illuminationConfig", title: "Everyday lighting") {
-        section() {
-            paragraph rawHtml: true, pageCss() + hintHtml("Optional lighting outside holidays, always on during its schedule or only with activity. " +
-                "Holiday colors win when schedules overlap, unless there's activity.")
-        }
-        section(title: "<b>Schedule</b>") {
-            timeRow("illumination", "Start", "From");
-            timeRow("illumination", "Stop", "Until");
-            modesToggle("illumination", "Also on during certain modes, any time of day");
-        }
-        section(title: "<b>Control switch</b>") {
-            input "illuminationSwitch", "capability.switch", title: "Switch that turns everyday lighting on and shows its state",
-                submitOnChange: true
-        }
-
-        def anySensors = motionTriggers || contactTriggers || lockTriggers;
-        def anyTriggers = anySensors || illuminationSwitch;
-        section(title: "<b>Activity</b>") {
-            input "motionTriggers", "capability.motionSensor", title: "Motion (active)", multiple: true, submitOnChange: true, width: 4
-            input "contactTriggers", "capability.contactSensor", title: "Contacts (open)", multiple: true, submitOnChange: true, width: 4
-            input "lockTriggers", "capability.lock", title: "Locks (unlocked)", multiple: true, submitOnChange: true, width: 4
-            if( anySensors ) {
-                input "duration", "number", title: "Stay on this many minutes after activity stops", width: 6
-            }
-        }
-        def untriggeredMode = settings["untriggeredIlluminationMode"];
-        if( anyTriggers ) {
-            section(title: "<b>Lights " + (anySensors ? "with activity" : "when switched on") + "</b>") {
-                getIlluminationConfig("triggered", false);
-                input "otherIlluminationSwitches", "capability.switch", title: "Also turn on", multiple: true
-            }
-        }
-        else if( untriggeredMode == null || untriggeredMode == OFF ) {
-            app.updateSetting("untriggeredIlluminationMode",
-                lightDevices()*.hasCapability("ColorTemperature").any{ a -> a } ? CT : RGB);
-        }
-        section(title: "<b>Lights " + (anyTriggers ? "when idle" : "during the schedule") + "</b>") {
-            getIlluminationConfig("untriggered", anyTriggers);
-        }
-    }
-}
 
 Map advancedOptions() {
     dynamicPage(name: "advancedOptions", title: "Advanced") {
@@ -549,7 +708,7 @@ private List tipsTopics() {
     [
         [id: "how", label: "How it works", title: "How Holiday Lighting Plus works", group: "Getting started", icon: "pi-info-circle", body:
             "<p>This app holds your <b>lights</b>, the <b>holiday schedule</b> (what times holiday lights show) and the options. " +
-            "Each <b>holiday</b> is its own app listed under it, with its dates and colors.</p>" +
+            "Your <b>holidays</b> are listed on the main page in date order. Tap one to change its dates, colors, times, lights and switches.</p>" +
             "<p>On a holiday's dates, during the holiday schedule, its colors show on your lights. Dates are worked out fresh each year. Outside holidays, the optional " +
             "<b>Everyday lighting</b> takes over, or the lights turn off (or go back to how they were, with Restore on).</p>" +
             "<p>If two holidays overlap, the <b>shorter one wins</b>, so a Christmas Day holiday beats a Christmas season that runs all December.</p>"],
@@ -557,7 +716,8 @@ private List tipsTopics() {
             "<ul><li>Pick your <b>RGB lights</b> on the main page and tap <b>Done</b> once.</li>" +
             "<li>Open <b>Holiday schedule</b> and set when holiday lights show, for example Sunset to 11:00 PM.</li>" +
             "<li>Tap <b>Add a holiday</b> and pick one from the list, or add a whole list (United States, Seasons, Christian, Jewish) from Holiday schedule.</li>" +
-            "<li>In a holiday, use <b>Test</b> to see its colors on the lights for 60 seconds.</li></ul>"],
+            "<li>In a holiday, use <b>Test</b> to see its colors on the lights for 60 seconds.</li>" +
+            "<li>To remove one, open it and tap <b>Remove this holiday</b> at the bottom. To remove several, use <b>Remove holidays</b> in Holiday schedule.</li></ul>"],
         [id: "schedule", label: "Holiday schedule", title: "When holiday lights show", group: "Holidays", icon: "pi-clock", body:
             "<p>This is the default for every holiday. Use sunrise or sunset with an offset (for example Sunset -15 minutes), or a set time. " +
             "A holiday can have <b>its own times</b> instead, set in its step 2, like Christmas morning 8:00 to 10:00 AM.</p>" +
@@ -784,6 +944,7 @@ void initialize() {
     state.nextDeviceIndex = state.nextDeviceIndex ?: 0;
     state.deviceIndices = state.deviceIndices ?: [];
     migrateLightSlots();
+    migrateChildHolidays();
     if( app.label != APP_NAME ) app.updateLabel(APP_NAME);
     if( settings["thisName"] != null ) app.removeSetting("thisName");
     ["holidayIndices", "nextHolidayIndex", "colorIndices", "nextColorIndices", "imported", "editingHolidayIndex", "appType"].each{ state.remove(it) };
@@ -876,21 +1037,21 @@ void beginStateMachine(event = null) {
     recoverSunriseSunset();
 }
 
-// Called by a holiday child's Test button.
-void testHoliday(childId) {
-    def child = holidayChild(childId);
-    if( !child ) return;
-    state.currentHoliday = child.id;
+// The holiday page's Test button.
+void testHoliday(holidayId) {
+    def child = holidayChild(holidayId);
+    if( child == null ) return;
+    state.currentHoliday = child;
     state.test = true;
     turnOffIllumination();
     beginHolidayPeriod();
-    if( child.displaySettings().rotation != STATIC ) {
+    if( hDisplay(child).rotation != STATIC ) {
         [15, 30, 45].each { runIn(it, "conditionalLightUpdate", [overwrite: false]) };
     }
     runIn(60, "beginStateMachine");
 }
 
-// Called by a holiday child when it's saved or removed.
+// Called by v1.0.7 holiday apps while they move into this app.
 void holidayChanged() {
     runIn(2, "beginStateMachine");
 }
@@ -946,13 +1107,13 @@ private beginHolidayPeriod() {
 
 private conditionalLightUpdate() {
     def child = holidayChild(state.currentHoliday);
-    if( child && holidayGateOpen() ) {
-        debug("Do light update for ${child.label}");
+    if( child != null && holidayGateOpen() ) {
+        debug("Do light update for ${hName(child)}");
         def devs = holidayDevices(child);
         markActive(devs);
         def ids = devs*.id*.toString();
         def keys = state.deviceIndices.collect{ "device${it}" }.findAll{ settings[it] && settings[it].id.toString() in ids };
-        doLightUpdate(keys, child.colorMaps(), child.displaySettings());
+        doLightUpdate(keys, hColorMaps(child), hDisplay(child));
     }
 }
 
@@ -1209,7 +1370,8 @@ private dateIsBetweenInclusive(date, start, end) {
 }
 
 private getHolidayDates(childId) {
-    def iso = holidayChild(childId)?.holidayDatesIso();
+    def h = holidayChild(childId);
+    def iso = h != null ? hDatesIso(h) : [];
     if( !iso ) return [];
     def startDate = LocalDate.parse(iso[0]);
     def endDate = LocalDate.parse(iso[1]);
@@ -1237,9 +1399,9 @@ private getCurrentOrNextHoliday() {
 private List holidayList() {
     def today = LocalDate.now();
     def fmt = DateTimeFormatter.ofPattern("MMM d");
-    def list = (getChildApps() ?: []).findAll{ it.holidayIsValid() }.collect{ c ->
-        def d = getHolidayDates(c.id);
-        d ? [id: c.id, name: c.label, s: d[0], e: d[1], start: d[0].format(fmt), end: d[1].format(fmt),
+    def list = hIds().findAll{ hValid(it) }.collect{ c ->
+        def d = getHolidayDates(c);
+        d ? [id: c, name: hName(c), s: d[0], e: d[1], start: d[0].format(fmt), end: d[1].format(fmt),
              active: dateIsBetweenInclusive(today, d[0], d[1])] : null
     }.findAll{ it };
     return list.sort{ a, b ->
@@ -1247,10 +1409,6 @@ private List holidayList() {
         (a.active ? Duration.between(a.s.atStartOfDay(), a.e.atStartOfDay()) <=> Duration.between(b.s.atStartOfDay(), b.e.atStartOfDay()) : 0) ?:
         (a.s <=> b.s) ?: (a.e <=> b.e)
     };
-}
-
-private holidayChild(id) {
-    return id == null ? null : getChildApps()?.find{ it.id == id };
 }
 
 private lightsOff() {
@@ -1271,18 +1429,19 @@ private lightsOff() {
 // Starts or refreshes the holiday colors (after any power-up wait).
 void startHolidayDisplay() {
     def child = holidayChild(state.currentHoliday);
-    if( !child ) return;
-    scheduleHandler("conditionalLightUpdate", child.displaySettings().frequency ?: holidayFrequency(),
-        child.displaySettings().rotation != STATIC && child.colorMaps().size() > 1 && !state.test);
+    if( child == null ) return;
+    def display = hDisplay(child);
+    scheduleHandler("conditionalLightUpdate", display.frequency ?: holidayFrequency(),
+        display.rotation != STATIC && hColorMaps(child).size() > 1 && !state.test);
 }
 
 // Turns on this holiday's switches (the app's, its own, or none). True if any were off.
 private Boolean holidaySwitchesOn(child) {
-    def mode = child?.switchMode() ?: "app";
-    def owner = mode == "own" ? child.id : (mode == "app" ? "app" : null);
-    if( state.holidaySwitchOwner != null && state.holidaySwitchOwner != owner ) holidaySwitchesOff();
+    def mode = child != null ? hSwitchMode(child) : "app";
+    def owner = mode == "own" ? child.toString() : (mode == "app" ? "app" : null);
+    if( state.holidaySwitchOwner != null && state.holidaySwitchOwner.toString() != owner ) holidaySwitchesOff();
     state.holidaySwitchOwner = owner;
-    if( mode == "own" ) return child.switchesOn();
+    if( mode == "own" ) return hSwitchesOn(child);
     if( mode == "app" ) {
         def off = (switchesForHoliday ?: []).findAll{ it.currentValue("switch") != "on" };
         off*.on();
@@ -1294,14 +1453,14 @@ private Boolean holidaySwitchesOn(child) {
 private void holidaySwitchesOff() {
     def owner = state.holidaySwitchOwner;
     if( owner == "app" ) switchesOff(switchesForHoliday);
-    else if( owner != null ) holidayChild(owner)?.switchesOff();
+    else if( holidayChild(owner) != null ) hSwitchesOff(holidayChild(owner));
     state.remove("holidaySwitchOwner");
 }
 
 // The lights a holiday uses: all of the app's lights, or the ones picked in the holiday.
 private List holidayDevices(child) {
     def all = lightDevices();
-    def ids = child?.lightIds();
+    def ids = child != null ? hLightIds(child) : null;
     return ids ? all.findAll{ it.id.toString() in ids*.toString() } : all;
 }
 
@@ -1497,7 +1656,8 @@ private LocalDateTime getNextLocalTime(prefix) {
 // (null means the holiday in context: showing now or next up).
 private tval(String key, ctx = null) {
     if( key.startsWith("holidayStart") || key.startsWith("holidayStop") ) {
-        def o = holidayChild(ctx != null ? ctx : state.timeContext)?.timeSettings();
+        def h = holidayChild(ctx != null ? ctx : state.timeContext);
+        def o = h != null ? hTimeSettings(h) : null;
         if( o != null ) return o[key];
     }
     return settings[key];
@@ -1526,6 +1686,393 @@ private LocalTime getLocalTime(prefix, ctx = null) {
         return LocalTime.parse(f.format(result)).plusMinutes(offset);
     }
     return null;
+}
+
+// #endregion
+
+// #region Holidays (kept inside this app, each with its own page)
+
+private List hIds() { (state.hIds ?: []).collect{ it as Integer } }
+private String hk(id, String key) { "h${id}_${key}" }
+private hs(id, String key) { settings[hk(id, key)] }
+private holidayChild(id) {
+    def n = id?.toString()?.isInteger() ? (id.toString() as Integer) : null;
+    return n != null && n in hIds() ? n : null;
+}
+
+private Integer hAdd() {
+    def id = (state.hNext ?: 1) as Integer;
+    state.hNext = id + 1;
+    state.hIds = hIds() + [id];
+    return id;
+}
+
+private void hRemove(id) {
+    id = id as Integer;
+    if( state.holidaySwitchOwner?.toString() == id.toString() ) holidaySwitchesOff();
+    if( state.currentHoliday?.toString() == id.toString() ) state.remove("currentHoliday");
+    settings.keySet().toList().findAll{ it.startsWith("h${id}_") }.each{ app.removeSetting(it) };
+    state.hIds = hIds() - [id];
+}
+
+// A holiday that was added but never set up.
+private Boolean hBlank(id) { !hs(id, "holidayPresetKey") && !hs(id, "holidayName") && !hs(id, "holidayEndType") }
+
+private String hMode(id) { hs(id, "holidayMode") ?: MODE_PRESET }
+
+private Boolean hIsSpan(id) {
+    hMode(id) == MODE_PRESET ? PRESETS[hs(id, "holidayPresetKey")]?.start != null : hs(id, "holidaySpan") == true
+}
+
+private String hName(id) {
+    hs(id, "holidayName") ?: (hMode(id) == MODE_PRESET ? PRESETS[hs(id, "holidayPresetKey")]?.name : null)
+}
+
+private List hList(value) { value instanceof Collection ? value.toList() : (value != null ? [value] : []) }
+
+List hColorMaps(id) {
+    namedColorMaps(hList(hs(id, "holidayColorsWarm")) + hList(hs(id, "holidayColorsCool"))) +
+        hexList(hs(id, "holidayCustomColors")).collect{ hexToHsv(it) }
+}
+
+Map hDisplay(id) {
+    def f = hs(id, "holidayFrequency");
+    return [
+        alignment: hs(id, "holidayAlignment") == null ? true : hs(id, "holidayAlignment"),
+        rotation: hs(id, "holidayRotation") ?: STATIC,
+        stagger: hs(id, "holidayStagger") ?: false,
+        frequency: f && f != FREQ_DEFAULT ? f.toString() : null
+    ];
+}
+
+// Own start and stop settings (keys match the app's), or null to use the app schedule.
+private Map hTimeSettings(id) {
+    if( hs(id, "holidayTimeMode") != "own" ) return null;
+    return ["Start", "Stop"].collectEntries{ w ->
+        ["holiday${w}Time", "holiday${w}TimeCustom", "holiday${w}TimeOffset"].collectEntries{ k -> [(k.toString()): hs(id, k.toString())] }
+    };
+}
+
+private List hLightIds(id) {
+    if( hs(id, "holidayLightsMode") != "some" ) return null;
+    def list = hList(hs(id, "holidayLightIds"));
+    return list ? list*.toString() : null;
+}
+
+private String hSwitchMode(id) { hs(id, "holidaySwitchMode") ?: "app" }
+
+// True if any switch was off, so the app waits for lights to power up.
+private Boolean hSwitchesOn(id) {
+    def off = hList(hs(id, "holidaySwitches")).findAll{ it.currentValue("switch") != "on" };
+    off*.on();
+    return off as Boolean;
+}
+
+private void hSwitchesOff(id) {
+    hList(hs(id, "holidaySwitches")).findAll{ it.currentValue("switch") == "on" }*.off();
+}
+
+private Boolean hValid(id) {
+    return hName(id) && specValid(hDateSpec(id, "End")) && (!hIsSpan(id) || specValid(hDateSpec(id, "Start")));
+}
+
+// [start, end] as ISO dates for the current or next occurrence, before any time-of-day adjustment.
+private List hDatesIso(id) {
+    if( !hValid(id) ) return [];
+    try {
+        def today = LocalDate.now();
+        def y = today.getYear();
+        def start = hDate(id, "Start", y);
+        def end = hDate(id, "End", y);
+        if( !start || !end ) return [];
+        if( end.isBefore(start) ) {
+            if( today.isBefore(end) ) start = hDate(id, "Start", y - 1);
+            else end = hDate(id, "End", y + 1);
+        }
+        if( end.isBefore(today) ) {
+            start = hDate(id, "Start", start.getYear() + 1);
+            end = hDate(id, "End", end.getYear() + 1);
+        }
+        return [start.toString(), end.toString()];
+    }
+    catch( Exception ex ) {
+        log.error "${hName(id)}: date error ${ex}";
+        return [];
+    }
+}
+
+private String hDescribe(id) {
+    def text = hIsSpan(id) ? "${specText(hDateSpec(id, "Start"))} to ${specText(hDateSpec(id, "End"))}" : specText(hDateSpec(id, "End"));
+    if( !hIsSpan(id) && hs(id, "holidayDayBefore") == true ) text += ", plus the evening before";
+    return text;
+}
+
+// One line under each holiday on the main page.
+private String hSummary(id, Map entry) {
+    if( !hValid(id) ) return "Not set up yet";
+    if( !hColorMaps(id) ) return "Pick colors";
+    def when = entry ? (entry.start == entry.end ? entry.start : "${entry.start} to ${entry.end}") : hDescribe(id);
+    def times = hTimeSettings(id) != null ? ", own times" : "";
+    return (entry?.active ? "Today, " : "") + when + times;
+}
+
+// Called by "Add holidays from a list". Not shown on the page being built, so settings save directly.
+private void hImportPreset(id, String key) {
+    def p = PRESETS[key];
+    if( !p ) return;
+    app.updateSetting(hk(id, "holidayMode"), [type: "enum", value: MODE_PRESET]);
+    app.updateSetting(hk(id, "holidayPresetKey"), [type: "enum", value: key]);
+    app.updateSetting(hk(id, "holidayDayBefore"), [type: "bool", value: false]);
+    app.updateSetting(hk(id, "holidayRotation"), [type: "enum", value: p.pattern]);
+    app.updateSetting(hk(id, "holidayAlignment"), [type: "bool", value: true]);
+    app.updateSetting(hk(id, "holidayStagger"), [type: "bool", value: p.pattern == RANDOM]);
+    def warm = p.colors.findAll{ it in WARM_COLORS }, cool = p.colors.findAll{ it in COOL_COLORS };
+    if( warm ) app.updateSetting(hk(id, "holidayColorsWarm"), [type: "enum", value: warm]);
+    if( cool ) app.updateSetting(hk(id, "holidayColorsCool"), [type: "enum", value: cool]);
+}
+
+// Built-in holidays already in the app.
+private List hPresetKeys() {
+    hIds().findAll{ hMode(it) == MODE_PRESET }.collect{ hs(it, "holidayPresetKey") }.findAll{ it }*.toString()
+}
+
+// Holidays from v1.0.7 and earlier were child apps; they move into this app once, then the child apps are removed.
+private void migrateChildHolidays() {
+    def kids = getChildApps() ?: [];
+    if( !kids ) return;
+    def owner = state.holidaySwitchOwner;
+    if( owner != null && owner != "app" ) {
+        try { kids.find{ it.id.toString() == owner.toString() }?.switchesOff() } catch( Exception ex ) { }
+        state.remove("holidaySwitchOwner");
+    }
+    kids.each { c ->
+        try {
+            def data = c.exportHoliday();
+            def id = hAdd();
+            data.each { k, v -> app.updateSetting(hk(id, k.toString()), v) };
+            deleteChildApp(c.id);
+            log.info "${APP_NAME}: moved ${c.label} into the app";
+        }
+        catch( Exception ex ) {
+            log.warn "${APP_NAME}: couldn't move ${c.label} into the app: ${ex}";
+        }
+    };
+    ["currentHoliday", "timeContext"].each{ state.remove(it) };
+}
+
+// One date rule as a map (t, m, d, o, w, s, off), from the built-in holiday or the custom fields.
+private Map hDateSpec(id, String which) {
+    if( hMode(id) == MODE_PRESET ) {
+        def p = PRESETS[hs(id, "holidayPresetKey")];
+        return p ? (which == "Start" ? p.start : p.end) : null;
+    }
+    def key = "holiday${which}";
+    def t = hs(id, "${key}Type");
+    if( !t ) return null;
+    return [t: t, m: unarray(hs(id, "${key}Month")), d: hs(id, "${key}Day"), o: unarray(hs(id, "${key}Ordinal"))?.toString(),
+        w: unarray(hs(id, "${key}Weekday")), s: unarray(hs(id, "${key}Special")), off: (hs(id, "${key}Offset") ?: 0) as Integer];
+}
+
+private Boolean specValid(Map spec) {
+    if( !spec || !(spec.t in [ORDINAL, FIXED, SPECIAL]) ) return false;
+    if( spec.t == SPECIAL ) return spec.s in SPECIALS.keySet();
+    if( !spec.m ) return false;
+    if( spec.t == ORDINAL ) return spec.o && spec.w;
+    return spec.d != null;
+}
+
+private LocalDate hDate(id, String which, int year) {
+    if( which == "Start" && !hIsSpan(id) ) {
+        def end = hDate(id, "End", year);
+        return hs(id, "holidayDayBefore") == true ? end?.minusDays(1) : end;
+    }
+    return specDate(hDateSpec(id, which), year);
+}
+
+private LocalDate specDate(Map spec, int year) {
+    if( !specValid(spec) ) return null;
+    LocalDate result;
+    switch( spec.t ) {
+        case FIXED:
+            result = LocalDate.of(year, Month.valueOf(spec.m), spec.d as Integer);
+            break;
+        case ORDINAL:
+            result = LocalDate.of(year, Month.valueOf(spec.m), 15)
+                .with(dayOfWeekInMonth(Integer.parseInt(spec.o), DayOfWeek.valueOf(spec.w)));
+            break;
+        case SPECIAL:
+            switch( spec.s ) {
+                case "easter": result = easterForYear(year); break;
+                case "passover": result = passoverForYear(year); break;
+                case "roshHashanah": result = roshHashanahForYear(year); break;
+            }
+            break;
+    }
+    return result?.plusDays((spec.off ?: 0) as Integer);
+}
+
+// Picker options in calendar order, with how each date is worked out.
+private List presetOptions() {
+    PRESETS.collect { k, p ->
+        def when = (p.start ? "${specText(p.start)} to ${specText(p.end)}" : specText(p.end));
+        [(k): "${p.name} (${when == p.name ? "changes every year" : when})"]
+    }
+}
+
+private String specText(Map spec) {
+    if( !specValid(spec) ) return "date not set";
+    def pre = "";
+    def off = (spec.off ?: 0) as Integer;
+    if( off ) pre = "${Math.abs(off)} day${Math.abs(off) > 1 ? "s" : ""} ${off > 0 ? "after" : "before"} ";
+    if( spec.t == SPECIAL ) return pre + SPECIALS[spec.s];
+    def month = Month.valueOf(spec.m).getDisplayName(java.time.format.TextStyle.FULL, Locale.US);
+    if( spec.t == ORDINAL ) {
+        def day = DayOfWeek.valueOf(spec.w).getDisplayName(java.time.format.TextStyle.FULL, Locale.US);
+        return pre + "${ORDINALS[spec.o]} ${day} of ${month}";
+    }
+    return pre + "${month} ${spec.d}";
+}
+
+private unarray(thing) {
+    return thing instanceof List ? thing[0] : thing;
+}
+
+@Field static final String MODE_PRESET = "preset";
+@Field static final String MODE_CUSTOM = "custom";
+@Field static final String FREQ_DEFAULT = "default";
+
+@Field static final Map PRESETS = [
+    newYearsDay:     [name: "New Year's Day", end: [t: "fixed", m: "JANUARY", d: 1], colors: ["White", "Amber"], pattern: "random"],
+    epiphany:        [name: "Epiphany", end: [t: "fixed", m: "JANUARY", d: 6], colors: ["Amber", "Purple"], pattern: "static"],
+    mlkDay:          [name: "Martin Luther King Jr. Day", end: [t: "ordinal", m: "JANUARY", o: "3", w: "MONDAY"], colors: ["Red", "White", "Blue"], pattern: "static"],
+    valentines:      [name: "Valentine's Day", end: [t: "fixed", m: "FEBRUARY", d: 14], colors: ["Red", "Pink", "Raspberry"], pattern: "random"],
+    presidentsDay:   [name: "Presidents Day", end: [t: "ordinal", m: "FEBRUARY", o: "3", w: "MONDAY"], colors: ["Red", "White", "Blue"], pattern: "random"],
+    mardiGras:       [name: "Mardi Gras", end: [t: "special", s: "easter", off: -47], colors: ["Purple", "Green", "Yellow"], pattern: "random"],
+    ashWednesday:    [name: "Ash Wednesday", end: [t: "special", s: "easter", off: -46], colors: ["Purple"], pattern: "static"],
+    stPatricks:      [name: "St. Patrick's Day", end: [t: "fixed", m: "MARCH", d: 17], colors: ["Green", "Pastel Green"], pattern: "static"],
+    palmSunday:      [name: "Palm Sunday", end: [t: "special", s: "easter", off: -7], colors: ["Green"], pattern: "static"],
+    holyWeek:        [name: "Holy Week", start: [t: "special", s: "easter", off: -7], end: [t: "special", s: "easter", off: -1], colors: ["Purple"], pattern: "static"],
+    goodFriday:      [name: "Good Friday", end: [t: "special", s: "easter", off: -2], colors: ["Red"], pattern: "static"],
+    easter:          [name: "Easter", end: [t: "special", s: "easter"], colors: ["White", "Amber"], pattern: "static"],
+    passover:        [name: "Passover", start: [t: "special", s: "passover", off: -1], end: [t: "special", s: "passover", off: 7], colors: ["Blue", "White"], pattern: "static"],
+    cincoDeMayo:     [name: "Cinco de Mayo", end: [t: "fixed", m: "MAY", d: 5], colors: ["Green", "White", "Red"], pattern: "random"],
+    mothersDay:      [name: "Mother's Day", end: [t: "ordinal", m: "MAY", o: "2", w: "SUNDAY"], colors: ["Pink", "Magenta"], pattern: "static"],
+    memorialDay:     [name: "Memorial Day", end: [t: "ordinal", m: "MAY", o: "-1", w: "MONDAY"], colors: ["Red", "White", "Blue"], pattern: "static"],
+    pentecost:       [name: "Pentecost", end: [t: "special", s: "easter", off: 49], colors: ["Red"], pattern: "static"],
+    prideMonth:      [name: "Pride Month", start: [t: "fixed", m: "JUNE", d: 1], end: [t: "fixed", m: "JUNE", d: 30], colors: ["Red", "Orange", "Yellow", "Green", "Blue", "Purple"], pattern: "sequential"],
+    fathersDay:      [name: "Father's Day", end: [t: "ordinal", m: "JUNE", o: "3", w: "SUNDAY"], colors: ["Blue", "Sky Blue"], pattern: "static"],
+    juneteenth:      [name: "Juneteenth", end: [t: "fixed", m: "JUNE", d: 19], colors: ["Red", "White", "Blue"], pattern: "random"],
+    independenceDay: [name: "Independence Day", end: [t: "fixed", m: "JULY", d: 4], colors: ["Red", "White", "Blue"], pattern: "random"],
+    laborDay:        [name: "Labor Day", end: [t: "ordinal", m: "SEPTEMBER", o: "1", w: "MONDAY"], colors: ["Red", "White", "Blue"], pattern: "static"],
+    roshHashanah:    [name: "Rosh Hashanah", end: [t: "special", s: "roshHashanah"], colors: ["Red", "White"], pattern: "static"],
+    yomKippur:       [name: "Yom Kippur", end: [t: "special", s: "roshHashanah", off: 9], colors: ["White"], pattern: "static"],
+    halloween:       [name: "Halloween", end: [t: "fixed", m: "OCTOBER", d: 31], colors: ["Orange", "Purple"], pattern: "random"],
+    veteransDay:     [name: "Veterans Day", end: [t: "fixed", m: "NOVEMBER", d: 11], colors: ["Red", "White", "Blue"], pattern: "static"],
+    thanksgiving:    [name: "Thanksgiving", end: [t: "ordinal", m: "NOVEMBER", o: "4", w: "THURSDAY"], colors: ["Orange", "Amber"], pattern: "static"],
+    christmasSeason: [name: "Christmas Season", start: [t: "ordinal", m: "NOVEMBER", o: "4", w: "THURSDAY", off: 1], end: [t: "fixed", m: "DECEMBER", d: 26], colors: ["Red", "Green", "White"], pattern: "random"],
+    christmasEve:    [name: "Christmas Eve", end: [t: "fixed", m: "DECEMBER", d: 24], colors: ["Red", "Green", "Warm White"], pattern: "random"],
+    christmas:       [name: "Christmas Day", end: [t: "fixed", m: "DECEMBER", d: 25], colors: ["Red", "Green"], pattern: "random"],
+    newYearsEve:     [name: "New Year's Eve", end: [t: "fixed", m: "DECEMBER", d: 31], colors: ["White", "Amber", "Purple"], pattern: "random"]
+]
+
+private static easterForYear(int Y) {
+        float A, B, C, P, Q, M, N, D, E;
+
+        // All calculations done
+        // on the basis of
+        // Gauss Easter Algorithm
+        //
+        // Taken from https://www.geeksforgeeks.org/how-to-calculate-the-easter-date-for-a-given-year-using-gauss-algorithm/
+        A = Y % 19;
+        B = Y % 4;
+        C = Y % 7;
+        P = (float)Math.floor(Y / 100);
+        Q = (float)Math.floor(
+            (13 + 8 * P) / 25);
+        M = (15 - Q + P - P / 4) % 30;
+        N = (4 + P - P / 4) % 7;
+        D = (19 * A + M) % 30;
+        E = (2 * B + 4 * C + 6 * D + N) % 7;
+        int days = (int)(22 + D + E);
+
+        // A corner case,
+        // when D is 29
+        if ((D == 29) && (E == 6)) {
+            return LocalDate.of(Y, 4, 19);
+        }
+        // Another corner case,
+        // when D is 28
+        else if ((D == 28) && (E == 6)) {
+            return LocalDate.of(Y, 4, 18);
+        }
+        else {
+
+            // If days > 31, move to April
+            // April = 4th Month
+            if (days > 31) {
+                return LocalDate.of(Y, 4, days-31);
+            }
+            // Otherwise, stay on March
+            // March = 3rd Month
+            else {
+                return LocalDate.of(Y, 3, days);
+            }
+        }
+}
+
+private static LocalDate passoverForYear(int Y) {
+    // Taken from https://webspace.science.uu.nl/~gent0113/easter/easter_text2a.htm
+    int MH, DH;
+    float A,B,P,S,Q,R,C,DMH;
+
+    A = (12*Y + 12) % 19;
+    B = Y % 4;
+    S = (5*(1979335 - 313*Y)+(765433 * A))/492480 + B/4;
+    Q = (float) Math.floor(S);
+    R = S - Q;
+    C = (Q + 3*Y + 5*B + 1) % 7;
+
+    float diff_jg = (float) Math.floor(Y/100) - (float) Math.floor(Y/400)-2;
+
+    DMH = Q + diff_jg + 92;
+    P = 0;
+    if((C == 2) || (C == 4) || (C == 6)) P=1;           // because of Adu
+    if((C == 1) && (A > 6) && (R > 1366/2160)) P=2;     // because of Gatarad
+    if((C == 0) && (A > 11) && (R > 23268/25920)) P=1;  // because of Batu Thakpad
+
+    DMH += P;
+    MH = (int) Math.floor((DMH - 62)/30.6);
+    DH = (int) Math.floor(DMH - 62 - 30.6*MH) + 1;
+    MH += 2;
+
+    return LocalDate.of(Y, MH, 1).plusDays(DH - 1);
+}
+
+private static LocalDate roshHashanahForYear(int year) {
+    // Taken from https://quasar.as.utexas.edu/BillInfo/ReligiousCalendars.html
+    int Y = year - 1900;
+    int G = year % 19 + 1;
+    int S = (11*G - 6) % 30;
+
+    double nPlusFrac = 6.057778996 + 1.554241797*((12*G) % 19) + 0.25*(Y%4) - 0.003177794*Y;
+
+    int N = (int) Math.floor(nPlusFrac);
+    double fraction = nPlusFrac - N;
+
+    LocalDate tentative = LocalDate.of(year, Month.SEPTEMBER, 1).plusDays(N - 1);
+
+    switch(tentative.getDayOfWeek()) {
+        case DayOfWeek.SUNDAY:
+        case DayOfWeek.WEDNESDAY:
+        case DayOfWeek.FRIDAY:
+            return tentative.plusDays(1);
+        case DayOfWeek.MONDAY:
+            return tentative.plusDays((fraction > 0.898 && (12 * G) % 19 > 11) ? 1 : 0);
+        case DayOfWeek.TUESDAY:
+            return tentative.plusDays((fraction > 0.633 && (12 * G) % 19 > 6) ? 2 : 0);
+        default:
+            return tentative;
+    }
 }
 
 // #endregion
@@ -1571,9 +2118,8 @@ private LocalTime getLocalTime(prefix, ctx = null) {
 
 // #region Light selection, restore and holiday switch
 
-@Field static final String APP_VERSION = "1.0.7";
+@Field static final String APP_VERSION = "1.0.8";
 @Field static final String APP_NAME = "Holiday Lighting Plus";
-@Field static final String CHILD_NAME = "Holiday Lighting Plus - Holiday";
 @Field static final String DOCS_URL = "https://github.com/jdthomas24/Hubitat-Apps-Drivers/tree/main/Holiday%20Lighting%20Plus";
 @Field static final String PAYPAL_URL = "https://www.paypal.com/paypalme/jdthomas24?locale.x=en_US&country.x=US";
 @Field static final String GATE_NONE = "none";

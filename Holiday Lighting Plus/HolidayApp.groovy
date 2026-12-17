@@ -1,6 +1,7 @@
 /*
-    Holiday Lighting Plus - Holiday  v1.0.7
-    One holiday (dates and colors) for Holiday Lighting Plus.
+    Holiday Lighting Plus - Holiday  v1.0.8
+    No longer used. From v1.0.8 holidays live inside Holiday Lighting Plus, which moves
+    holidays from this app into itself and removes them. Safe to delete after updating.
     Based on Holiday Lighting by Mike Bishop (https://github.com/MikeBishop/hubitat-holiday)
     Copyright (c) 2022 Mike Bishop. Changes copyright (c) 2026 jdthomas24. MIT License, see LICENSE.
 */
@@ -300,6 +301,31 @@ private String displayName() {
 }
 
 // #region Called by the parent
+
+// v1.0.8: hands this holiday's settings to the main app, which then removes this app.
+Map exportHoliday() {
+    def out = [:];
+    settings.each { k, v ->
+        if( v == null || !k.startsWith("holiday") || k == "holidayColorNames" || k ==~ /holidayColor\d+/ ) return;
+        def type = k in ["holidayDayBefore", "holidaySpan", "holidayAlignment", "holidayStagger"] ? "bool" :
+            (k ==~ /holiday(Start|End)(Day|Offset)|holiday(Start|Stop)TimeOffset/ ? "number" :
+            (k ==~ /holiday(Start|Stop)TimeCustom/ ? "time" :
+            (k in ["holidayName", "holidayCustomColors"] ? "text" :
+            (k == "holidaySwitches" ? "capability.switch" : "enum"))));
+        out[k] = [type: type, value: type == "capability.switch" ? (v instanceof Collection ? v : [v])*.id : v];
+    };
+    if( !settings["holidayMode"] ) {
+        def key = state.importId instanceof String && PRESETS[state.importId] ? state.importId : null;
+        out.holidayMode = [type: "enum", value: key ? MODE_PRESET : mode()];
+        if( key ) out.holidayPresetKey = [type: "enum", value: key];
+    }
+    def names = pickedColorNames();
+    def warm = names.findAll{ it in WARM_COLORS }, cool = names.findAll{ it in COOL_COLORS };
+    if( warm ) out.holidayColorsWarm = [type: "enum", value: warm];
+    if( cool ) out.holidayColorsCool = [type: "enum", value: cool];
+    if( !out.holidayName && app.label && app.label != displayName() ) out.holidayName = [type: "text", value: app.label];
+    return out;
+}
 
 // Own start and stop settings (keys match the app's), or null to use the app schedule.
 Map timeSettings() {
