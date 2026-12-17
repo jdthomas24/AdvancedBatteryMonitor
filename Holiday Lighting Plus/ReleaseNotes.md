@@ -1,3 +1,22 @@
+**Release: Holiday Lighting Plus v1.0.7**
+Each holiday can have its own times, lights and switches, and switches now turn on before the colors.
+
+**Problem:**
+- Every holiday used the same times, all the lights and all the extra switches from the main page.
+- The extra switches were turned on after the colors were sent. When a smart switch powers the lights, the colors went to lights that were still off.
+
+**The Fix:**
+- New step **2. When it shows**: **Same as the app**, or **Its own times** (sunrise, sunset or a set time, with offsets). For example Christmas 8:00 to 10:00 AM and Halloween at sunset.
+- New step **4. Lights & switches**: **All the app's lights** or **Only some of them**, and **Same as the app**, **Different switches** or **No switches**.
+- Lights a holiday doesn't use are left alone. Only the lights the app changed are turned off or restored afterward.
+- Switches turn on first. If any were off, the app waits before setting colors: **Wait after turning switches on** on the main page, 5 seconds by default. Those switches turn off when the holiday ends.
+- The holiday's status card shows the times it uses.
+
+**Action needed:**
+- Update through HPM. Existing holidays keep using the app's times, lights and switches until you change them.
+
+---
+
 **Release: Holiday Lighting Plus v1.0.6**
 Two color lists with colored dots, more colors, and a color change speed for each holiday.
 

@@ -1,5 +1,5 @@
 /*
-    Holiday Lighting Plus  v1.0.6
+    Holiday Lighting Plus  v1.0.7
     Based on Holiday Lighting by Mike Bishop (https://github.com/MikeBishop/hubitat-holiday)
     Copyright (c) 2022 Mike Bishop. MIT License, see LICENSE in this folder.
     Changes copyright (c) 2026 jdthomas24, same license.
@@ -102,7 +102,11 @@ Map mainPage() {
             input "holidayLights", "capability.colorControl", title: "RGB lights", multiple: true,
                 submitOnChange: true, width: 6
             input "switchesForHoliday", "capability.switch", title: "Also turn on during holidays",
-                multiple: true, width: 6
+                multiple: true, width: 6, submitOnChange: true
+            input "powerUpDelay", "enum", title: "Wait after turning switches on, before setting colors", width: 6,
+                options: POWER_DELAYS, defaultValue: DEFAULT_POWER_DELAY
+            paragraph rawHtml: true, hintHtml("Use the wait when a switch powers the lights, so they're on before colors are sent. " +
+                "Each holiday can use only some of the lights or other switches."), width: 6
             syncLightSlots();
         }
         section(title: "<b>Holidays</b>", sectionClass: "app-ui-links") {
@@ -555,7 +559,8 @@ private List tipsTopics() {
             "<li>Tap <b>Add a holiday</b> and pick one from the list, or add a whole list (United States, Seasons, Christian, Jewish) from Holiday schedule.</li>" +
             "<li>In a holiday, use <b>Test</b> to see its colors on the lights for 60 seconds.</li></ul>"],
         [id: "schedule", label: "Holiday schedule", title: "When holiday lights show", group: "Holidays", icon: "pi-clock", body:
-            "<p>The schedule applies to every holiday. Use sunrise or sunset with an offset (for example Sunset -15 minutes), or a set time.</p>" +
+            "<p>This is the default for every holiday. Use sunrise or sunset with an offset (for example Sunset -15 minutes), or a set time. " +
+            "A holiday can have <b>its own times</b> instead, set in its step 2, like Christmas morning 8:00 to 10:00 AM.</p>" +
             "<p>A schedule that runs past midnight (Sunset to 1:00 AM) keeps going into the next morning on the holiday's last night.</p>" +
             "<p><b>Modes:</b> turn on <b>Also show during certain modes</b> to show holiday lights in those modes at any time of day, even outside the times.</p>"],
         [id: "dates", label: "Holiday dates", title: "Setting a holiday's dates", group: "Holidays", icon: "pi-calendar", body:
@@ -578,6 +583,11 @@ private List tipsTopics() {
             "<p><b>Example:</b> Christmas Day, holiday schedule 8:00 to 10:00 AM, holiday switch = Breakfast Light. " +
             "Turning on Breakfast Light at 8:30 on Christmas Day starts the show. Turning it off ends it. At 10:00 it ends even if the switch is still on. " +
             "On other days the switch does nothing here.</p><p>The app never turns the holiday switch off itself.</p>"],
+        [id: "lightsSwitches", label: "Lights & switches", title: "Which lights and switches a holiday uses", group: "Holidays", icon: "pi-lightbulb", body:
+            "<p>By default a holiday uses all the lights and switches on the main page. In its step 4 it can use <b>only some of the lights</b>, " +
+            "and <b>different switches</b> or none. Lights a holiday doesn't use are left alone.</p>" +
+            "<p><b>Switches that power the lights:</b> switches are turned on first. If any were off, the app waits (5 seconds by default, " +
+            "set on the main page) so the lights are on before colors are sent. Those switches turn off again when the holiday ends.</p>"],
         [id: "restore", label: "Restore lights", title: "Putting lights back afterward", group: "Options", icon: "pi-replay", body:
             "<p>With <b>Restore lights</b> on, each light's on/off, level and color (or color temperature) is saved right before the app first changes it. " +
             "When holiday and everyday lighting are done, the lights go back to that.</p>" +
@@ -845,8 +855,9 @@ void beginStateMachine(event = null) {
         manageTriggerSubscriptions(true, false, "triggerIllumination");
         state.illuminationMode = anyIlluminationTriggers();
     }
+    state.timeContext = getCurrentOrNextHoliday();
     if( duringHolidayPeriod() ) {
-        def possibleHoliday = getCurrentOrNextHoliday();
+        def possibleHoliday = state.timeContext;
         state.currentHoliday = isDuringHoliday(possibleHoliday) ? possibleHoliday : null;
     }
 
@@ -871,7 +882,6 @@ void testHoliday(childId) {
     if( !child ) return;
     state.currentHoliday = child.id;
     state.test = true;
-    captureLightStates();
     turnOffIllumination();
     beginHolidayPeriod();
     if( child.displaySettings().rotation != STATIC ) {
@@ -937,9 +947,12 @@ private beginHolidayPeriod() {
 private conditionalLightUpdate() {
     def child = holidayChild(state.currentHoliday);
     if( child && holidayGateOpen() ) {
-        captureLightStates();
         debug("Do light update for ${child.label}");
-        doLightUpdate(state.deviceIndices.collect{ "device${it}" }, child.colorMaps(), child.displaySettings());
+        def devs = holidayDevices(child);
+        markActive(devs);
+        def ids = devs*.id*.toString();
+        def keys = state.deviceIndices.collect{ "device${it}" }.findAll{ settings[it] && settings[it].id.toString() in ids };
+        doLightUpdate(keys, child.colorMaps(), child.displaySettings());
     }
 }
 
@@ -955,6 +968,7 @@ private unscheduleLightUpdate() {
     unschedule("conditionalLightUpdate");
     unschedule("runHandler");
     unschedule("setColor");
+    unschedule("startHolidayDisplay");
 }
 
 private setBooleanVarsForState(holidayActive, illuminationTriggered) {
@@ -1075,14 +1089,16 @@ private determineNextLightMode(event = null) {
 
                 // We're going to start the display; unless it's static,
                 // schedule the updates.
-                def handlerName = "conditionalLightUpdate";
                 def child = holidayChild(state.currentHoliday);
-                scheduleHandler(handlerName, child?.displaySettings()?.frequency ?: holidayFrequency(),
-                    child && child.displaySettings().rotation != STATIC &&
-                        child.colorMaps().size() > 1 && !state.test
-                );
-                switchesForHoliday*.on();
+                def wait = holidaySwitchesOn(child) ? ((powerUpDelay ?: DEFAULT_POWER_DELAY) as Integer) : 0;
                 state.lightsActive = true;
+                if( wait > 0 ) {
+                    debug("Switches turned on; waiting ${wait}s for lights to power up");
+                    runIn(wait, "startHolidayDisplay");
+                }
+                else {
+                    startHolidayDisplay();
+                }
             }
             else {
                 debug("Holiday is not active");
@@ -1090,7 +1106,7 @@ private determineNextLightMode(event = null) {
             }
         }
         else if ( isIllumination ) {
-            switchesOff(switchesForHoliday);
+            holidaySwitchesOff();
             setBooleanVarsForState(false, false);
             applyIlluminationSettings("untriggered");
         }
@@ -1123,7 +1139,7 @@ private applyIlluminationSettings(String prefix) {
     }
     debug("Illumination mode for ${prefix}: ${mode}");
 
-    if( mode == CT || mode == RGB ) captureLightStates();
+    if( mode == CT || mode == RGB ) markActive(devices);
 
     switch( mode ) {
         case CT:
@@ -1198,7 +1214,7 @@ private getHolidayDates(childId) {
     def startDate = LocalDate.parse(iso[0]);
     def endDate = LocalDate.parse(iso[1]);
     // Display window crossing midnight runs into the next day.
-    if( getLocalTime("holidayStop")?.isBefore(getLocalTime("holidayStart")) ) {
+    if( getLocalTime("holidayStop", childId)?.isBefore(getLocalTime("holidayStart", childId)) ) {
         endDate = endDate.plusDays(1);
     }
     return [startDate, endDate];
@@ -1242,13 +1258,65 @@ private lightsOff() {
     if( state.lightsActive ) {
         if( !restoreLightStates() ) {
             debug("Turning off lights");
-            switchesOff(lightDevices());
+            switchesOff(activeDevices());
         }
         switchesOff(otherIlluminationSwitches);
-        switchesOff(switchesForHoliday);
+        holidaySwitchesOff();
         state.lightsActive = false;
+        state.remove("activeLightIds");
     }
     setGlobalVar(holidayVar, false);
+}
+
+// Starts or refreshes the holiday colors (after any power-up wait).
+void startHolidayDisplay() {
+    def child = holidayChild(state.currentHoliday);
+    if( !child ) return;
+    scheduleHandler("conditionalLightUpdate", child.displaySettings().frequency ?: holidayFrequency(),
+        child.displaySettings().rotation != STATIC && child.colorMaps().size() > 1 && !state.test);
+}
+
+// Turns on this holiday's switches (the app's, its own, or none). True if any were off.
+private Boolean holidaySwitchesOn(child) {
+    def mode = child?.switchMode() ?: "app";
+    def owner = mode == "own" ? child.id : (mode == "app" ? "app" : null);
+    if( state.holidaySwitchOwner != null && state.holidaySwitchOwner != owner ) holidaySwitchesOff();
+    state.holidaySwitchOwner = owner;
+    if( mode == "own" ) return child.switchesOn();
+    if( mode == "app" ) {
+        def off = (switchesForHoliday ?: []).findAll{ it.currentValue("switch") != "on" };
+        off*.on();
+        return off as Boolean;
+    }
+    return false;
+}
+
+private void holidaySwitchesOff() {
+    def owner = state.holidaySwitchOwner;
+    if( owner == "app" ) switchesOff(switchesForHoliday);
+    else if( owner != null ) holidayChild(owner)?.switchesOff();
+    state.remove("holidaySwitchOwner");
+}
+
+// The lights a holiday uses: all of the app's lights, or the ones picked in the holiday.
+private List holidayDevices(child) {
+    def all = lightDevices();
+    def ids = child?.lightIds();
+    return ids ? all.findAll{ it.id.toString() in ids*.toString() } : all;
+}
+
+// Lights this app has changed since it last let go of them; only these get turned off or restored.
+private List activeDevices() {
+    def ids = state.activeLightIds;
+    def all = lightDevices();
+    return ids == null ? all : all.findAll{ it.id.toString() in ids };
+}
+
+private void markActive(List devs) {
+    captureLightStates(devs);
+    def ids = (state.activeLightIds ?: []) as Set;
+    ids.addAll(devs*.id*.toString());
+    state.activeLightIds = ids as List;
 }
 
 private switchesOff(switches) {
@@ -1293,9 +1361,9 @@ private scheduleSunriseAndSunset(event = null) {
     PREFIX_AND_HANDLERS.each {
         def prefix = it[0];
         def handler = it[1];
-        def targetTime = settings["${prefix}Time"];
+        def targetTime = tval("${prefix}Time");
         if ( [SUNRISE, SUNSET].contains(targetTime) ) {
-            def offset = settings["${prefix}TimeOffset"] ?: 0;
+            def offset = (tval("${prefix}TimeOffset") ?: 0) as Integer;
             def time = targetTime == SUNRISE ? sunrise : sunset;
 
             // Apply offset
@@ -1316,8 +1384,8 @@ private scheduleSunriseAndSunset(event = null) {
 
 // This runs at midnight and at the end of beginStateMachine()
 private void recoverSunriseSunset(event = null) {
+    state.timeContext = getCurrentOrNextHoliday();
     scheduleSunriseAndSunset();
-    getCurrentOrNextHoliday();
     determineNextLightMode();
 }
 
@@ -1334,10 +1402,12 @@ private startFixedSchedules() {
     PREFIX_AND_HANDLERS.each {
         def prefix = it[0];
         def handler = it[1];
-        if( settings["${prefix}Time"] == CUSTOM ) {
+        if( tval("${prefix}Time") == CUSTOM ) {
             def time = getAsTimeString(prefix);
-            debug("Scheduling ${handler} for ${time} (custom)");
-            schedule(time, handler);
+            if( time ) {
+                debug("Scheduling ${handler} for ${time} (custom)");
+                schedule(time, handler);
+            }
         }
     }
 }
@@ -1346,39 +1416,29 @@ private startFixedSchedules() {
 
 // #region Time Helper Functions
 
-private getMaxTimePeriod(prefix, startStop) {
+private getMaxTimePeriod(prefix, startStop, ctx = null) {
     def modesActive = (settings["${prefix}Modes"]?.size() ?: 0) > 0;
-    def time = getLocalTime("${prefix}${startStop}");
-    if( time && !modesActive ) {
-        return time;
-    }
-    else {
-        return startStop == "Start" ? LocalTime.MIDNIGHT : LocalTime.MAX;
-    }
+    def time = getLocalTime("${prefix}${startStop}", ctx);
+    if( time && !modesActive ) return time;
+    return startStop == "Start" ? LocalTime.MIDNIGHT : LocalTime.MAX;
 }
 
 private isDuringHoliday(currentHoliday) {
     def dates = getHolidayDates(currentHoliday);
     if( !dates ) return false;
-    def startTime = LocalDateTime.of(dates[0],
-            getMaxTimePeriod("holiday", "Start")
-    );
-    def endTime = LocalDateTime.of(dates[1],
-            getMaxTimePeriod("holiday", "Stop")
-    );
+    def startTime = LocalDateTime.of(dates[0], getMaxTimePeriod("holiday", "Start", currentHoliday));
+    def endTime = LocalDateTime.of(dates[1], getMaxTimePeriod("holiday", "Stop", currentHoliday));
     def now = LocalDateTime.now();
 
     return now.isAfter(startTime) && now.isBefore(endTime);
 }
 
 private getAsTimeString(prefix) {
-    def legacyDate = timeToday(settings["${prefix}TimeCustom"]);
-
-    if( legacyDate ) {
-        return "0 " + new SimpleDateFormat("m H").format(legacyDate) +
-            " * * ?";
-    }
-    return null;
+    def custom = tval("${prefix}TimeCustom");
+    if( !custom ) return null;
+    def f = new SimpleDateFormat("m H");
+    f.setTimeZone(location.timeZone);
+    return "0 " + f.format(timeToday(custom, location.timeZone)) + " * * ?";
 }
 
 private Boolean duringHolidayPeriod() {
@@ -1433,10 +1493,20 @@ private LocalDateTime getNextLocalTime(prefix) {
     }
 }
 
-private LocalTime getLocalTime(prefix) {
-    def offset = settings["${prefix}TimeOffset"] ?: 0;
+// A setting for the holiday schedule, from the holiday's own times when it has them. ctx is a holiday id
+// (null means the holiday in context: showing now or next up).
+private tval(String key, ctx = null) {
+    if( key.startsWith("holidayStart") || key.startsWith("holidayStop") ) {
+        def o = holidayChild(ctx != null ? ctx : state.timeContext)?.timeSettings();
+        if( o != null ) return o[key];
+    }
+    return settings[key];
+}
+
+private LocalTime getLocalTime(prefix, ctx = null) {
+    def offset = (tval("${prefix}TimeOffset", ctx) ?: 0) as Integer;
     def result;
-    switch(settings["${prefix}Time"]) {
+    switch( tval("${prefix}Time", ctx) ) {
         case SUNRISE:
             result = location.sunrise;
             break;
@@ -1444,17 +1514,18 @@ private LocalTime getLocalTime(prefix) {
             result = location.sunset;
             break;
         case CUSTOM:
-            result = timeToday(settings["${prefix}TimeCustom"]);
+            def custom = tval("${prefix}TimeCustom", ctx);
+            result = custom ? timeToday(custom, location.timeZone) : null;
             break;
         default:
             return null;
     }
     if( result ) {
-        return LocalTime.parse(new SimpleDateFormat("HH:mm:ss").format(result)).plusMinutes(offset);
+        def f = new SimpleDateFormat("HH:mm:ss");
+        f.setTimeZone(location.timeZone);
+        return LocalTime.parse(f.format(result)).plusMinutes(offset);
     }
-    else {
-        return null;
-    }
+    return null;
 }
 
 // #endregion
@@ -1500,15 +1571,22 @@ private LocalTime getLocalTime(prefix) {
 
 // #region Light selection, restore and holiday switch
 
-@Field static final String APP_VERSION = "1.0.6";
+@Field static final String APP_VERSION = "1.0.7";
 @Field static final String APP_NAME = "Holiday Lighting Plus";
 @Field static final String CHILD_NAME = "Holiday Lighting Plus - Holiday";
 @Field static final String DOCS_URL = "https://github.com/jdthomas24/Hubitat-Apps-Drivers/tree/main/Holiday%20Lighting%20Plus";
 @Field static final String PAYPAL_URL = "https://www.paypal.com/paypalme/jdthomas24?locale.x=en_US&country.x=US";
 @Field static final String GATE_NONE = "none";
 @Field static final String DEFAULT_FREQ = "5";
+@Field static final String DEFAULT_POWER_DELAY = "5";
+@Field static final Map POWER_DELAYS = ["0": "No wait", "3": "3 seconds", "5": "5 seconds", "10": "10 seconds", "15": "15 seconds", "30": "30 seconds"];
 
 private String holidayFrequency() { (frequency ?: DEFAULT_FREQ).toString() }
+
+// Used by the holiday pages.
+Map lightChoices() { lightDevices().collectEntries{ [(it.id.toString()): it.displayName] } }
+String appSwitchNames() { (switchesForHoliday ?: [])*.displayName.join(", ") }
+String appScheduleText() { holidayScheduleTimes() ?: "not set yet" }
 
 // Shown in each holiday's "Change every" list.
 String defaultFrequencyText() { FREQ_OPTIONS.find{ it.key.toString() == holidayFrequency() }?.value ?: "5 minutes" }
@@ -1551,10 +1629,10 @@ private void syncLightSlots() {
     debug("Light slots synced: ${want}");
 }
 
-private void captureLightStates() {
-    if( !restoreLights || state.savedLights ) return;
-    def saved = [:];
-    lightDevices().each{ d ->
+private void captureLightStates(List devs) {
+    if( !restoreLights ) return;
+    def saved = state.savedLights ?: [:];
+    devs.findAll{ !saved.containsKey(it.id.toString()) }.each{ d ->
         saved[d.id.toString()] = [
             sw: d.currentValue("switch"), lvl: d.currentValue("level"),
             mode: d.currentValue("colorMode"), hue: d.currentValue("hue"),
@@ -1562,7 +1640,6 @@ private void captureLightStates() {
         ];
     };
     state.savedLights = saved;
-    debug("Saved light states: ${saved}");
 }
 
 // Returns true if it restored, false if restore is off or nothing was saved.
@@ -1570,9 +1647,9 @@ private Boolean restoreLightStates() {
     def saved = state.savedLights;
     if( !restoreLights || !saved ) return false;
     unscheduleLightUpdate();
-    lightDevices().each{ d ->
+    lightDevices().findAll{ saved.containsKey(it.id.toString()) }.each{ d ->
         def s = saved[d.id.toString()];
-        if( !s || s.sw != "on" ) {
+        if( s.sw != "on" ) {
             d.off();
         }
         else if( s.mode == "CT" && s.ct != null && d.hasCapability("ColorTemperature") ) {
