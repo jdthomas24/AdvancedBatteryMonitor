@@ -1,5 +1,5 @@
 /*
-    Holiday Lighting Plus  v1.0.18
+    Holiday Lighting Plus  v1.0.19
     Based on Holiday Lighting by Mike Bishop (https://github.com/MikeBishop/hubitat-holiday)
     Copyright (c) 2022 Mike Bishop. MIT License, see LICENSE in this folder.
     Changes copyright (c) 2026 jdthomas24, same license.
@@ -241,15 +241,15 @@ Map holidayPage(params) {
             input k("holidayUse"), "bool", title: "Use this holiday (off: it doesn't show and moves to Turned off)",
                 defaultValue: true, submitOnChange: true
         }
-        section(title: stepTitle(1, "Which holiday")) {
-            input k("holidayMode"), "enum", title: "This holiday is", width: 6, submitOnChange: true, defaultValue: MODE_PRESET,
-                options: [(MODE_PRESET): "A built-in holiday (date worked out every year)", (MODE_CUSTOM): "My own date"]
+        section(title: stepTitle(1, "Which holiday", "Pick the holiday or set a date")) {
+            input k("holidayMode"), "enum", title: "Type", width: 3, submitOnChange: true, defaultValue: MODE_PRESET,
+                options: [(MODE_PRESET): "Built-in holiday", (MODE_CUSTOM): "My own date"]
             if( hMode(id) == MODE_PRESET ) {
-                input k("holidayPresetKey"), "enum", title: "Holiday", options: presetOptions(), submitOnChange: true, width: 6
+                input k("holidayPresetKey"), "enum", title: "Holiday (dates worked out every year)", options: presetOptions(), submitOnChange: true, width: 5
             }
             else {
-                input k("holidayName"), "text", title: "Name", required: true, submitOnChange: true, width: 6
-                input k("holidaySpan"), "bool", title: "Runs more than one day", defaultValue: false, submitOnChange: true, width: 6
+                input k("holidayName"), "text", title: "Name", required: true, submitOnChange: true, width: 4
+                input k("holidaySpan"), "bool", title: "Runs more than one day", defaultValue: false, submitOnChange: true, width: 4
                 def span = hs(id, "holidaySpan") == true;
                 (span ? ["Start", "End"] : ["End"]).each { date ->
                     paragraph rawHtml: true, "<div class='font-semibold mt-2'>${span ? "${date}s on" : "Falls on"}</div>"
@@ -261,20 +261,20 @@ Map holidayPage(params) {
                     defaultValue: false, submitOnChange: true
             }
         }
-        section(title: stepTitle(2, "When it shows")) {
+        section(title: stepTitle(2, "When it shows", "The hours the lights are on")) {
             hTimeRow(id, "Start", "From");
             hTimeRow(id, "Stop", "Until");
         }
-        section(title: stepTitle(3, "Colors")) {
+        section(title: stepTitle(3, "Colors", "Which colors, and how they change")) {
             def picked = (WARM_COLORS + COOL_COLORS).findAll{ hs(id, colorKey(it)) == true };
             def custom = hexList(hs(id, "holidayCustomColors"));
             def open = state.colorsOpen == true || !colors;
-            paragraph rawHtml: true, pickedColorsHtml(picked, custom), width: 8
             if( colors ) {
-                input "toggleColors", "button", width: 4, inputClass: "app-ui-button",
-                    title: open ? "<i class='pi pi-check mr-2' aria-hidden='true'></i>Done picking colors" :
+                input "toggleColors", "button", width: 2, inputClass: "app-ui-button",
+                    title: open ? "<i class='pi pi-check mr-2' aria-hidden='true'></i>Done" :
                         "<i class='pi pi-palette mr-2' aria-hidden='true'></i>Change colors"
             }
+            paragraph rawHtml: true, pickedColorsHtml(picked, custom), width: colors ? 10 : 12
             if( open ) {
                 (WARM_COLORS + COOL_COLORS).each { n ->
                     input k(colorKey(n)), "bool", title: colorTitleHtml(n, n in picked), width: 3, defaultValue: false, submitOnChange: true
@@ -283,44 +283,45 @@ Map holidayPage(params) {
                     submitOnChange: true, width: 6
             }
             def moving = (hs(id, "holidayRotation") ?: STATIC) != STATIC;
-            input k("holidayRotation"), "enum", title: "How the colors change", width: 4, submitOnChange: true, defaultValue: STATIC,
-                options: [(STATIC): "They don't, set once", (RANDOM): "Shuffle them", (SEQUENTIAL): "Step through in order"]
+            input k("holidayRotation"), "enum", title: "Colors", width: 3, submitOnChange: true, defaultValue: STATIC,
+                options: [(STATIC): "Stay the same", (RANDOM): "Shuffle", (SEQUENTIAL): "Step through in order"]
             if( moving ) {
-                input k("holidayFrequency"), "enum", title: "Next color every", width: 4, submitOnChange: true,
+                input k("holidayFrequency"), "enum", title: "Next color every", width: 3, submitOnChange: true,
                     options: [(FREQ_DEFAULT): "Default (${defaultFrequencyText()})"] + FREQ_OPTIONS.collectEntries{ [(it.key.toString()): it.value] },
                     defaultValue: FREQ_DEFAULT
-                input k("holidayFade"), "enum", title: "Blend each change over", width: 4, submitOnChange: true,
+                input k("holidayFade"), "enum", title: "Blend over", width: 3, submitOnChange: true,
                     options: FADE_OPTIONS, defaultValue: DEFAULT_FADE
             }
-            input k("holidayAlignment"), "bool", title: "Mix the colors across the lights (off: all lights the same color)",
-                width: 6, defaultValue: true, submitOnChange: true
+            input k("holidayAlignment"), "bool", title: "Different colors on different lights",
+                width: 4, defaultValue: true, submitOnChange: true
             if( moving ) {
-                input k("holidayStagger"), "bool", title: "Change the lights one at a time instead of all together",
-                    width: 6, defaultValue: false, submitOnChange: true
-                paragraph rawHtml: true, hintHtml("<b>Next color every</b> is how long each color stays. <b>Blend each change over</b> is how long " +
-                    "one color takes to turn into the next (bulbs whose driver can't blend switch instantly). Colors are set right away when the holiday starts or you tap Test.")
+                input k("holidayStagger"), "bool", title: "Change one light at a time",
+                    width: 4, defaultValue: false, submitOnChange: true
+                paragraph rawHtml: true, hintHtml("Each color stays for <b>Next color every</b>, then blends into the next over <b>Blend over</b>. " +
+                    "Bulbs that can't blend switch instantly.")
             }
         }
-        section(title: stepTitle(4, "Lights & switches")) {
+        section(title: stepTitle(4, "Lights & switches", "Which lights, and switches that power them")) {
             def choices = lightChoices();
-            input k("holidayLightsMode"), "enum", title: "Lights", width: 6, submitOnChange: true, defaultValue: "all",
-                options: ["all": "All the app's lights (${choices.size()})", "some": "Only some of them"]
-            if( hs(id, "holidayLightsMode") == "some" ) {
-                input k("holidayLightIds"), "enum", title: "Use these lights", options: choices, multiple: true,
-                    submitOnChange: true, width: 6
-            }
+            def some = hs(id, "holidayLightsMode") == "some";
+            def ownSw = hs(id, "holidaySwitchMode") == "own";
             def appSwitches = appSwitchNames();
-            input k("holidaySwitchMode"), "enum", title: "Also turn on", width: 6, submitOnChange: true, defaultValue: "app",
-                options: ["app": appSwitches ? "Same as the app (${appSwitches})" : "Same as the app (none set)",
-                          "own": "Different switches", "none": "No switches"]
-            if( hs(id, "holidaySwitchMode") == "own" ) {
-                input k("holidaySwitches"), "capability.switch", title: "Switches for this holiday", multiple: true,
-                    submitOnChange: true, width: 6
+            input k("holidayLightsMode"), "enum", title: "Lights", width: 3, submitOnChange: true, defaultValue: "all",
+                options: ["all": "All lights (${choices.size()})", "some": "Some lights"]
+            if( some ) {
+                input k("holidayLightIds"), "enum", title: "Which lights", options: choices, multiple: true,
+                    submitOnChange: true, width: 3
             }
-            paragraph rawHtml: true, hintHtml("Lights this holiday doesn't use are left alone. Switches go on first, " +
-                "and the app waits for the lights to power up before setting colors.")
+            input k("holidaySwitchMode"), "enum", title: "Also turn on", width: 3, submitOnChange: true, defaultValue: "app",
+                options: ["app": appSwitches ? "App's switches (${appSwitches})" : "App's switches (none)",
+                          "own": "Other switches", "none": "No switches"]
+            if( ownSw ) {
+                input k("holidaySwitches"), "capability.switch", title: "Which switches", multiple: true,
+                    submitOnChange: true, width: 3
+            }
+            paragraph rawHtml: true, hintHtml("Lights it doesn't use are left alone. Switches turn on first so the lights have power.")
         }
-        section(title: stepTitle(5, "Try it")) {
+        section(title: stepTitle(5, "Try it", "See it on your lights for a minute")) {
             input "hTest", "button", width: 4, title: "<i class='pi pi-play mr-2' aria-hidden='true'></i>Test for 60 seconds",
                 inputClass: "app-ui-button app-ui-button-primary"
             paragraph rawHtml: true, state.testNote ?: hintHtml("Shows this holiday for a minute, then puts the lights and switches back the way they were, even with Restore lights off."), width: 8
@@ -381,10 +382,11 @@ void appButtonHandler(String btn) {
 }
 
 // Section title with a numbered step pill, so it's clear which step you're on.
-private String stepTitle(Integer n, String text) {
+private String stepTitle(Integer n, String text, String sub = null) {
     "<span style='display:inline-block;padding:2px 10px;margin-right:8px;border-radius:999px;font-size:12px;font-weight:600;" +
     "letter-spacing:.03em;vertical-align:middle;background:var(--primary-color, #1565c0);color:var(--primary-color-text, #fff);'>STEP ${n}</span>" +
-    "<b style='vertical-align:middle;'>${text}</b>"
+    "<b style='vertical-align:middle;'>${text}</b>" +
+    (sub ? "<span class='text-color-secondary' style='vertical-align:middle;font-size:14px;font-weight:400;margin-left:10px;'>${sub}</span>" : "")
 }
 
 private void hDateInputs(id, String date) {
@@ -425,12 +427,12 @@ private void hTimeRow(id, String which, String label) {
     def key = hk(id, base);
     def own = hs(id, base) != null;
     def cur = own ? hs(id, base) : tval(base, -1);
-    input key, "enum", title: label, options: TIME_OPTIONS, submitOnChange: true, width: 3, defaultValue: tval(base, -1)
+    input key, "enum", title: label, options: TIME_OPTIONS, submitOnChange: true, width: 2, defaultValue: tval(base, -1)
     if( cur == CUSTOM ) {
-        input "${key}Custom", "time", title: "Time", width: 3, submitOnChange: true, defaultValue: own ? null : tval("${base}Custom", -1)
+        input "${key}Custom", "time", title: "Time", width: 2, submitOnChange: true, defaultValue: own ? null : tval("${base}Custom", -1)
     }
     else {
-        input "${key}Offset", "number", title: "Offset in minutes (- for before)", range: "-240..240", width: 3, submitOnChange: true,
+        input "${key}Offset", "number", title: "Minutes (- before)", range: "-240..240", width: 2, submitOnChange: true,
             defaultValue: own ? 0 : (tval("${base}Offset", -1) ?: 0)
     }
 }
@@ -842,21 +844,23 @@ private List tipsTopics() {
             "<p>In a holiday's <b>Date</b> page, choose <b>A built-in holiday</b> and pick it from the list. Holidays that move each year (Thanksgiving, Easter, Mother's Day) are worked out every year for you. Or choose <b>My own date</b>:</p>" +
             "<p><b>Also show the evening before</b> adds the night before a single-day holiday, like Christmas Eve for Christmas Day. It's off by default.</p>"],
         [id: "colors", label: "Colors", title: "Colors and patterns", group: "Holidays", icon: "pi-palette", body:
-            "<ul><li><b>Static:</b> colors are set once and stay.</li>" +
+            "<p>Tap <b>Change colors</b> to turn colors on or off. For any other shade, type its hex code in <b>Custom colors</b>, like #FF8800 " +
+            "(search \"color picker\" in a browser to find one). Tap <b>Done</b> to close the list.</p>" +
+            "<ul><li><b>Stay the same:</b> colors are set once and stay.</li>" +
             "<li><b>Shuffle:</b> colors are shuffled across the lights, avoiding repeats.</li>" +
             "<li><b>Step through in order:</b> colors move along the lights in order.</li></ul>" +
-            "<p><b>Change every</b> sets how fast a holiday's colors change, from 15 seconds to 3 hours. Leave it on App default to use the speed in Holiday schedule.</p>" +
+            "<p><b>Next color every</b> is how long each color stays, from 15 seconds to 3 hours. <b>Default</b> uses the speed in Holiday schedule. " +
+            "<b>Blend over</b> is how long one color takes to turn into the next. Bulbs whose driver can't blend switch instantly.</p>" +
             "<p><b>Different colors on different lights</b> spreads the colors across your lights. Turn it off to show one color on all lights at a time. " +
-            "<b>One at a time</b> changes the lights spread out over the interval instead of all at once.</p>" +
-            "<p>Pick colors from the <b>Colors</b> list. For any other shade, type its hex code in <b>Custom colors</b>, like #FF8800 (search \"color picker\" in a browser to find one).</p>"],
+            "<b>Change one light at a time</b> spreads each change over the interval instead of all at once.</p>"],
         [id: "switch", label: "Holiday switch", title: "Start holiday lights from a switch", group: "Options", icon: "pi-power-off", body:
             "<p>In Advanced, a <b>holiday switch</b> must be on for holiday lights to show. Pick any switch, or let the app create a virtual switch for Rule Machine.</p>" +
             "<p><b>Example:</b> Christmas Day, holiday schedule 8:00 to 10:00 AM, holiday switch = Breakfast Light. " +
             "Turning on Breakfast Light at 8:30 on Christmas Day starts the show. Turning it off ends it. At 10:00 it ends even if the switch is still on. " +
             "On other days the switch does nothing here.</p><p>The app never turns the holiday switch off itself.</p>"],
         [id: "lightsSwitches", label: "Lights & switches", title: "Which lights and switches a holiday uses", group: "Holidays", icon: "pi-lightbulb", body:
-            "<p>By default a holiday uses all the lights and switches on the main page. In its step 4 it can use <b>only some of the lights</b>, " +
-            "and <b>different switches</b> or none. Lights a holiday doesn't use are left alone.</p>" +
+            "<p>By default a holiday uses all the lights and switches on the main page. In its step 4 it can use <b>Some lights</b>, " +
+            "and <b>Other switches</b> or <b>No switches</b>. Lights a holiday doesn't use are left alone.</p>" +
             "<p><b>Switches that power the lights:</b> switches are turned on first. If any were off, the app waits (5 seconds by default, " +
             "set on the main page) so the lights are on before colors are sent. Those switches turn off again when the holiday ends.</p>"],
         [id: "restore", label: "Restore lights", title: "Putting lights back afterward", group: "Options", icon: "pi-replay", body:
@@ -2321,7 +2325,7 @@ private static LocalDate roshHashanahForYear(int year) {
 @Field static final Map TIME_OPTIONS = [
     sunrise: "Sunrise",
     sunset:  "Sunset",
-    custom:  "A specific time..."
+    custom:  "Set time"
 ];
 
 @Field static final Map SPECIALS = [
@@ -2347,7 +2351,7 @@ private static LocalDate roshHashanahForYear(int year) {
 
 // #region Light selection, restore and holiday switch
 
-@Field static final String APP_VERSION = "1.0.18";
+@Field static final String APP_VERSION = "1.0.19";
 @Field static final String APP_NAME = "Holiday Lighting Plus";
 @Field static final String DOCS_URL = "https://github.com/jdthomas24/Hubitat-Apps-Drivers/tree/main/Holiday%20Lighting%20Plus";
 @Field static final String PAYPAL_URL = "https://www.paypal.com/paypalme/jdthomas24?locale.x=en_US&country.x=US";
