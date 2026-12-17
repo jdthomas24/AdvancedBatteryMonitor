@@ -1,5 +1,5 @@
 /*
-    Holiday Lighting Plus  v1.0.13
+    Holiday Lighting Plus  v1.0.14
     Based on Holiday Lighting by Mike Bishop (https://github.com/MikeBishop/hubitat-holiday)
     Copyright (c) 2022 Mike Bishop. MIT License, see LICENSE in this folder.
     Changes copyright (c) 2026 jdthomas24, same license.
@@ -1015,16 +1015,23 @@ private String colorDotHtml(String name, Boolean on = false) {
     "box-sizing:border-box;'></span>"
 }
 
-// Picked colors: ringed dot, bold accent name and a check; the rest are dimmed so picks stand out.
+// Picked colors are a chip filled with the color itself (readable on dark and light themes); the rest fade back.
 private String colorTitleHtml(String name, Boolean on) {
-    on ? "<span style='font-weight:700;color:var(--primary-color, #1565c0);'>${colorDotHtml(name, true)}${name} <i class='pi pi-check-circle' style='font-size:13px;'></i></span>" :
-        "<span class='text-color-secondary'>${colorDotHtml(name)}${name}</span>"
+    on ? colorChipHtml(name, true) : "<span style='opacity:.55;'>${colorDotHtml(name)}${name}</span>"
+}
+
+private String colorChipHtml(String name, Boolean check) {
+    def hex = HSVtoRGB(COLORS[name]);
+    def r = Integer.parseInt(hex[1..2], 16), g = Integer.parseInt(hex[3..4], 16), b = Integer.parseInt(hex[5..6], 16);
+    def ink = (0.299 * r + 0.587 * g + 0.114 * b) > 150 ? "#111" : "#fff";
+    "<span style='display:inline-block;padding:2px 10px;border-radius:999px;background:${hex};color:${ink};font-weight:700;" +
+    "box-shadow:0 0 0 2px rgba(128,128,128,.75);white-space:nowrap;'>${check ? "<i class='pi pi-check' style='font-size:12px;margin-right:5px;'></i>" : ""}${name}</span>"
 }
 
 private String pickedColorsHtml(List picked) {
     if( !picked ) return hintHtml("Turn on the colors to use. They're used in the order shown.");
-    "<div style='font-size:14px;line-height:1.6;'><span class='font-semibold'>Picked (${picked.size()}):</span> " +
-        picked.collect{ "<span style='white-space:nowrap;margin-right:10px;'>${colorDotHtml(it)}${it}</span>" }.join("") + "</div>"
+    "<div style='font-size:14px;line-height:2;'><span class='font-semibold'>Picked (${picked.size()}):</span> " +
+        picked.collect{ "<span style='margin-right:8px;'>${colorChipHtml(it, false)}</span>" }.join("") + "</div>"
 }
 
 // #endregion
@@ -2274,7 +2281,7 @@ private static LocalDate roshHashanahForYear(int year) {
 
 // #region Light selection, restore and holiday switch
 
-@Field static final String APP_VERSION = "1.0.13";
+@Field static final String APP_VERSION = "1.0.14";
 @Field static final String APP_NAME = "Holiday Lighting Plus";
 @Field static final String DOCS_URL = "https://github.com/jdthomas24/Hubitat-Apps-Drivers/tree/main/Holiday%20Lighting%20Plus";
 @Field static final String PAYPAL_URL = "https://www.paypal.com/paypalme/jdthomas24?locale.x=en_US&country.x=US";

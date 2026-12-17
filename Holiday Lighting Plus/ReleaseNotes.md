@@ -1,13 +1,13 @@
-**Release: Holiday Lighting Plus v1.0.13**
-Picked colors are easy to spot.
+**Release: Holiday Lighting Plus v1.0.14**
+Picked colors are easy to see on the dark theme too.
 
 **Problem:**
-- The color switches looked almost the same on and off, so it was hard to tell which colors were picked.
+- On the dark theme the hub's accent color is a soft lavender, so picked colors from v1.0.13 were still hard to tell apart.
 
 **The Fix:**
-- A picked color shows a larger dot with a ring, its name in bold accent color, and a check.
-- Colors that aren't picked are dimmed.
-- A **Picked** line above the switches lists your colors with their dots.
+- A picked color's name is a bold chip filled with the color itself, with a check and an outline.
+- Colors that aren't picked fade back.
+- The **Picked** line above the switches uses the same chips.
 
 **Action needed:**
 - Update through HPM.
